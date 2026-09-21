@@ -1,0 +1,52 @@
+abstract class AuthService {
+  Future<String?> logIn(String email, String password);
+  Future<String?> register(String name, String email, String password);
+  Future<void> signOut();
+}
+
+class FakeAuthService implements AuthService {
+
+  final Map<String, String> users = {};
+
+  String? _currentUser;
+  String? get currentUser => _currentUser;
+  String _normalize(String email) => email.trim().toLowerCase();
+
+  @override
+
+  Future<String?> logIn(String email, String password) async {
+    await Future.delayed(const Duration(seconds: 1));
+
+    final key = _normalize(email);
+    final storedPassword = users[key];
+
+    if (storedPassword == null || storedPassword != password)
+    {
+      return 'Invalid email or password';
+    }
+
+    _currentUser = key;
+    return null; // successful login
+  }
+
+  @override
+  Future<String?> register(String name, String email, String password) async {
+    await Future.delayed(const Duration(seconds: 1));
+    final key = _normalize(email);
+
+    if (users.containsKey(key)) {
+      return 'Could not create an account.';
+    }
+
+    users[key] = password;
+    _currentUser = key;
+  
+    return null; // successful sign up
+  }
+
+  @override
+  Future<void> signOut() async {
+    await Future.delayed(const Duration(milliseconds: 300));
+    _currentUser = null;
+  }
+}
