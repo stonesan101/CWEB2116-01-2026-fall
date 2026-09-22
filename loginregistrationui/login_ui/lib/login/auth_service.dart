@@ -39,9 +39,8 @@ class FakeAuthService implements AuthService {
     }
 
     users[key] = password;
-    _currentUser = key;
-  
-    return null; // successful sign up
+
+    return null; //successful registration
   }
 
   @override
