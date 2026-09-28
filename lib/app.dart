@@ -15,10 +15,11 @@ class ObjectScannerApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'PokéCard Scanner',
+      title: 'Poki App',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      initialRoute: AppRoutes.login,
+      // TEMP: start on Home for device testing; switch back to AppRoutes.login.
+      initialRoute: AppRoutes.home,
       routes: {
         AppRoutes.login: (_) => const LoginScreen(),
         AppRoutes.register: (_) => const RegisterScreen(),
