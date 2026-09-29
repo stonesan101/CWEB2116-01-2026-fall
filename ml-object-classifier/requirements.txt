@@ -7,3 +7,13 @@ PyYAML>=6.0
 numpy>=1.26
 onnx>=1.16                    # only needed if output.export_onnx: true
 onnxscript>=0.1
+# Install the CPU build of PyTorch first (smaller download, no GPU needed):
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+torch>=2.2
+torchvision>=0.17
+pillow>=10.0
+scikit-learn>=1.4
+pyyaml>=6.0
+
+# Optional - only needed when export.onnx is true in config/training.yaml
+# onnx>=1.16
