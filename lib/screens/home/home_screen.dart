@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../app_routes.dart';
+import '../scan/camera_screen.dart';
 
 
 class HomeScreen extends StatefulWidget {
@@ -43,6 +44,20 @@ class _HomeScreenState extends State<HomeScreen>
   void dispose() {
     _animationController.dispose();
     super.dispose();
+  }
+
+  Future<void> _openCamera() async {
+    // Not pushNamed<CapturedCard>: routes from the routes table are
+    // Route<dynamic>, so a typed push throws. Check the result type instead.
+    final result = await Navigator.pushNamed(context, AppRoutes.camera);
+    if (result is! CapturedCard || !mounted) return;
+
+    // TODO(camera-upload story): send result.bytes to /api/identify and show
+    // the Result screen instead of this confirmation.
+    final sizeKb = (result.bytes.lengthInBytes / 1024).round();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Card captured ($sizeKb KB).')),
+    );
   }
 
   @override
@@ -140,9 +155,7 @@ class _HomeScreenState extends State<HomeScreen>
                     backgroundColor: const Color(0xFFFFCB05),
                     foregroundColor: const Color(0xFF1D2C5E),
                   ),
-                  onPressed: () {
-                    Navigator.pushNamed(context, AppRoutes.scan);
-                  },
+                  onPressed: _openCamera,
                   icon: const Icon(Icons.camera_alt),
                   label: const Text('Start Scanning'),
                 ),

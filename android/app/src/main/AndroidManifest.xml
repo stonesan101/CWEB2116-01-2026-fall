@@ -1,4 +1,21 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- Camera for scanning cards. Not required, so the app still installs
+         on devices without a camera (the scan screen shows an error there). -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- tools:replace is needed: the camera plugin declares this feature as
+         required, and the manifest merger would otherwise keep "true". -->
+    <uses-feature android:name="android.hardware.camera.any"
+        android:required="false" tools:replace="android:required"/>
+    <!-- The CAMERA permission otherwise implies a required back camera. -->
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <!-- The camera plugin also requests the microphone and storage for video
+         recording. The app only takes photos (enableAudio: false), and the
+         plugin writes them to the app's private cache dir, which needs no
+         storage permission - so drop them. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
     <application
         android:label="Poki App"
         android:name="${applicationName}"
