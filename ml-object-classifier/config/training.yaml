@@ -1,0 +1,26 @@
+model_version: object-classifier-v0.1.0
+dataset_version: "cifar10-subset-v1"
+
+data:
+  train_dir: C:/ml-data/real/train
+  val_dir: C:/ml-data/real/val
+  image_size: 224
+  num_workers: 0
+  check_dataset: true
+
+model:
+  architecture: resnet18
+  pretrained: true
+
+training:
+  epochs: 5
+  batch_size: 32
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  seed: 42
+  device: auto
+
+output:
+  models_dir: models
+  results_dir: results
+  export_onnx: true

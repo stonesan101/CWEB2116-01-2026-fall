@@ -1,0 +1,21 @@
+# Environment / secrets
+.venv/
+venv/
+.env
+.env.*
+*.pem
+*.key
+credentials*.json
+secrets*
+
+# Data and artifacts stay out of source control
+data/
+models/
+results/
+*.pt
+*.pth
+*.onnx
+
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
