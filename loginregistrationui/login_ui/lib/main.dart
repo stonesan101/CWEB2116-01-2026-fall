@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'login/auth_service.dart';
+import 'login/http_auth_service.dart';
 import 'login/login_screen.dart';
 import 'login/register_screen.dart';
 
@@ -9,7 +10,7 @@ void main() => runApp(MyApp());
 class MyApp extends StatelessWidget {
   MyApp({super.key});
 
-  final AuthService _auth = FakeAuthService();
+  final AuthService _auth = HttpAuthService(baseUrl: 'http://localhost:8080');
 
   @override
   Widget build(BuildContext context) {
@@ -46,12 +47,16 @@ class MyApp extends StatelessWidget {
   }
 
   void _goToWelcome(BuildContext context) {
+    // Clear the whole stack so Back doesn't return to login or register.
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
         builder: (welcomeContext) => WelcomeScreen(
           onSignOut: () async {
             await _auth.signOut();
             if (!welcomeContext.mounted) return;
+            ScaffoldMessenger.of(welcomeContext).showSnackBar(
+              const SnackBar(content: Text('Signed out')),
+            );
             _goToLogin(welcomeContext);
           },
         ),

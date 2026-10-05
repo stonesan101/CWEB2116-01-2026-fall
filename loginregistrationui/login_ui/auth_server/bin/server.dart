@@ -10,7 +10,7 @@ import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
 
 late final SecretKey _jwtSecret;
 
-final _userStore = InMemoryUserStore();
+late final InMemoryUserStore _userStore;
 
 // Routing
 final _router = Router()
@@ -18,7 +18,8 @@ final _router = Router()
   ..get('/echo/<message>', _echoHandler)
   ..post('/register', _registerHandler)
   ..post('/login', _loginHandler)
-  ..get('/me', _meHandler);
+  ..get('/me', _meHandler)
+  ..get('/admin', _adminHandler);
 
 Response _rootHandler(Request req) {
   return Response.ok(jsonEncode({'message': 'Hello, World!'})); // Boot up placeholder text
@@ -109,9 +110,54 @@ Response _meHandler(Request req) {
   }
 }
 
+Future<Response> _adminHandler(Request req) async {
+  final authHeader = req.headers['authorization'];
+
+  if (authHeader == null || !authHeader.startsWith('Bearer ')) {
+    return Response.unauthorized(jsonEncode({'error': 'Missing or invalid authorization header'}));
+  }
+
+  final token = authHeader.substring(7);
+
+  final String email;
+  try {
+    final jwt = JWT.verify(token, _jwtSecret);
+    email = jwt.payload['email'] as String;
+  } on JWTExpiredException {
+    return Response.unauthorized(jsonEncode({'error': 'Token expired'}));
+  } on JWTException catch (_) {
+    return Response.unauthorized(jsonEncode({'error': 'Invalid token'}));
+  }
+
+  if (!await _userStore.isAdmin(email)) {
+    return Response.forbidden(jsonEncode({'error': 'Admins only'}));
+  }
+
+  return Response.ok(jsonEncode({'message': 'Welcome, admin'}));
+}
+
 Response _echoHandler(Request request) {
   final message = request.params['message'];
   return Response.ok(jsonEncode({'message': '$message\n'}));
+}
+
+Middleware _corsHeaders() {
+  const headers = {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Origin, Content-Type, Authorization',
+  };
+
+  return (Handler innerHandler) {
+    return (Request request) async {
+      if (request.method == 'OPTIONS') {
+        return Response.ok('', headers: headers);
+      }
+
+      final response = await innerHandler(request);
+      return response.change(headers: headers);
+    };
+  };
 }
 
 void main(List<String> args) async {
@@ -123,10 +169,19 @@ void main(List<String> args) async {
   // Configure a pipeline that logs requests
   final handler = Pipeline()
       .addMiddleware(logRequests())
+      .addMiddleware(_corsHeaders())
       .addHandler(_router.call);
 
   // Reads PORT from the environment if set, otherwise defaults to 8080
   final port = int.parse(Platform.environment['PORT'] ?? '8080');
+
+  final adminEmails = (Platform.environment['ADMIN_EMAILS'] ?? '')
+    .split(',')
+    .map((e) => e.trim())
+    .where((e) => e.isNotEmpty)
+    .toSet();
+    _userStore = InMemoryUserStore(admins: adminEmails);
+
   final server = await serve(handler, ip, port);
   print('Server listening on port ${server.port}');
 }
