@@ -46,3 +46,8 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Dart server (Auth Server) ignores
+auth_server/.dart_tool/
+auth_server/build/
+auth_server/.env
