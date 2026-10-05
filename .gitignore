@@ -1,69 +1,48 @@
-# Flutter / Dart
-.dart_tool/
-.packages
-.pub/
-.pub-cache/
-build/
-.flutter-plugins
-.flutter-plugins-dependencies
-.metadata
-*.iml
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
 
-
-# Generated plugin registrant
-**/GeneratedPluginRegistrant.*
-**/generated_plugin_registrant.*
-**/generated_plugins.cmake
-
-# Android
-android/.gradle/
-android/local.properties
-android/.idea/
-android/captures/
-android/.cxx/
-android/app/debug/
-android/app/profile/
-android/app/release/
-
-# iOS
-ios/.symlinks/
-ios/Flutter/ephemeral/
-ios/Flutter/Generated.xcconfig
-ios/Flutter/flutter_export_environment.sh
-ios/Runner/GeneratedPluginRegistrant.*
-
-# macOS
-macos/Flutter/ephemeral/
-macos/Flutter/GeneratedPluginRegistrant.swift
-
-# Windows
-windows/flutter/ephemeral/
-
-# Linux
-linux/flutter/ephemeral/
-linux/flutter/generated_*
-
-# Web
-# Usually nothing needs to be ignored here
-
-# VS Code
-.vscode/
-*.code-workspace
-
-# Android Studio / IntelliJ
-.idea/
+# IntelliJ related
 *.iml
 *.ipr
 *.iws
+.idea/
 
-# OS files
-.DS_Store
-Thumbs.db
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+#.vscode/
 
-# Logs
-*.log
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
 
-# Temporary files
-*.tmp
-*.swp
-*.swo
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# Widget Preview related
+.widget_preview/
