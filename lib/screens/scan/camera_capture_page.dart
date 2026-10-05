@@ -324,7 +324,29 @@ class _CameraCapturePageState extends State<CameraCapturePage>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: kDunwoodyBlack,
-      body: SafeArea(child: _buildBody()),
+      body: SafeArea(
+        child: Stack(
+          children: [
+            Positioned.fill(child: _buildBody()),
+            // Every stage (permission denied, errors, live camera, preview)
+            // gets a visible way back, not just the system back gesture.
+            if (Navigator.of(context).canPop())
+              Positioned(
+                top: 8,
+                left: 8,
+                child: IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.black54,
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: const Icon(Icons.close),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
