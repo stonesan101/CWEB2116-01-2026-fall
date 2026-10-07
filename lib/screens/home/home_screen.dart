@@ -37,13 +37,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   /// Whether the user is really authenticated, checked once per time this
   /// screen is built fresh (e.g. after login or sign-out navigates here).
-  late final Future<bool> _loggedIn;
+  /// Also fetches the stored display name when signed in.
+  late final Future<({bool loggedIn, String? name})> _authState;
 
   @override
   void initState() {
     super.initState();
 
-    _loggedIn = widget.authService.isLoggedIn();
+    _authState = _loadAuthState();
 
     _animationController = AnimationController(
       vsync: this,
@@ -63,6 +64,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       vsync: this,
       duration: const Duration(seconds: 30),
     );
+  }
+
+  Future<({bool loggedIn, String? name})> _loadAuthState() async {
+    final loggedIn = await widget.authService.isLoggedIn();
+    final name = loggedIn ? await widget.authService.getDisplayName() : null;
+    return (loggedIn: loggedIn, name: name);
   }
 
   @override
@@ -144,13 +151,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           children: [
             _entrance(
               0,
-              FutureBuilder<bool>(
-                future: _loggedIn,
+              FutureBuilder<({bool loggedIn, String? name})>(
+                future: _authState,
                 builder: (context, snapshot) {
-                  final reallySignedIn = snapshot.data ?? false;
+                  final reallySignedIn = snapshot.data?.loggedIn ?? false;
+                  final resolvedName = snapshot.data?.name;
                   final displaySession = UserSession(
                     displayName: reallySignedIn
-                        ? widget.session.displayName
+                        ? (resolvedName ?? widget.session.displayName)
                         : 'Guest',
                     isSignedIn: reallySignedIn,
                     isOffline: widget.session.isOffline,
