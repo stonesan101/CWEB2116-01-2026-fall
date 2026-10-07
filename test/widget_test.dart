@@ -5,6 +5,7 @@ import 'package:flutter_application_1/screens/auth/login_screen.dart';
 import 'package:flutter_application_1/screens/history/history_screen.dart';
 import 'package:flutter_application_1/screens/home/home_screen.dart';
 import 'package:flutter_application_1/screens/settings/settings_screen.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // The dashboard's scan icon pulses forever, so these tests use pump()
@@ -32,6 +33,12 @@ int selectedTab(WidgetTester tester) =>
     tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex;
 
 void main() {
+  setUp(() {
+    // Avoids hitting the real platform channel (no OS keychain exists in
+    // a plain `flutter test` run, so the real call would hang forever).
+    FlutterSecureStorage.setMockInitialValues({});
+  });
+
   test('Greeting follows the time of day', () {
     expect(greetingFor(DateTime(2026, 1, 1, 8)), 'Good morning');
     expect(greetingFor(DateTime(2026, 1, 1, 13)), 'Good afternoon');
@@ -93,8 +100,9 @@ void main() {
     await pumpApp(tester);
 
     await tester.tap(greeting);
-    await tester.pump(); // runs the tap handler up to the awaited isLoggedIn()
-    await tester.pump(); // completes the Future and processes the navigation
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
 
     expect(find.byType(LoginScreen), findsOneWidget);
   });
