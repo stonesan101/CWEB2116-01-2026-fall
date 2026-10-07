@@ -1,17 +1,29 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'dart:io' show Platform;
 
-import 'login/auth_service.dart';
-import 'login/http_auth_service.dart';
-import 'login/login_screen.dart';
-import 'login/register_screen.dart';
+import 'screens/auth/auth_service.dart';
+import 'screens/auth/http_auth_service.dart';
+import 'screens/auth/login_screen.dart';
+import 'screens/auth/register_screen.dart';
 
 void main() => runApp(MyApp());
+
+String _resolveBaseUrl() {
+  if (kIsWeb) {
+    return 'http://localhost:8080';
+  }
+  if (Platform.isAndroid) {
+    return 'http://10.0.2.2:8080';
+  }
+  return 'http://localhost:8080';
+}
 
 class MyApp extends StatelessWidget {
   MyApp({super.key});
 
-  final AuthService _auth = HttpAuthService(baseUrl: 'http://localhost:8080');
-
+  final AuthService _auth = HttpAuthService(baseUrl: _resolveBaseUrl());
+  
   @override
   Widget build(BuildContext context) {
     return MaterialApp(

@@ -5,12 +5,9 @@ import 'package:http/http.dart' as http;
 
 import 'auth_service.dart';
 
-/// Talks to the real auth_server over HTTP, storing the JWT securely
-/// on the device between app runs.
 class HttpAuthService implements AuthService {
   HttpAuthService({required this.baseUrl});
 
-  /// e.g. 'http://localhost:8080' for local dev.
   final String baseUrl;
 
   static const _tokenKey = 'auth_token';
@@ -25,11 +22,16 @@ class HttpAuthService implements AuthService {
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'email': email, 'password': password}),
       );
-    } catch (_) {
+    } catch (e) {
       return 'Could not reach the server. Check your connection.';
     }
 
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    final Map<String, dynamic> data;
+    try {
+      data = jsonDecode(response.body) as Map<String, dynamic>;
+    } catch (e) {
+      return 'Unexpected response from server.';
+    }
 
     if (response.statusCode != 200) {
       return data['error'] as String? ?? 'Invalid credentials';
@@ -53,11 +55,16 @@ class HttpAuthService implements AuthService {
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'name': name, 'email': email, 'password': password}),
       );
-    } catch (_) {
+    } catch (e) {
       return 'Could not reach the server. Check your connection.';
     }
 
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    final Map<String, dynamic> data;
+    try {
+      data = jsonDecode(response.body) as Map<String, dynamic>;
+    } catch (e) {
+      return 'Unexpected response from server.';
+    }
 
     if (response.statusCode != 200) {
       return data['error'] as String? ?? 'Could not register';
@@ -71,9 +78,6 @@ class HttpAuthService implements AuthService {
     await _storage.delete(key: _tokenKey);
   }
 
-  /// Reads the currently stored token, if any. Useful for checking
-  /// whether the user is already logged in on app start, and for
-  /// attaching to future authenticated requests (e.g. GET /me).
   Future<String?> getToken() async {
     return _storage.read(key: _tokenKey);
   }

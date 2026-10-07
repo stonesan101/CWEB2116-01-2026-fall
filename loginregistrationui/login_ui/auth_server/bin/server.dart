@@ -26,9 +26,16 @@ Response _rootHandler(Request req) {
 }
 
 Future<Response> _registerHandler(Request req) async {
-  final bodyString = await req.readAsString();
-  final data = jsonDecode(bodyString);
-  print(data); // Log the received data for debugging
+  final Map<String, dynamic> data;
+  try
+  {
+    final bodyString = await req.readAsString();
+    data = jsonDecode(bodyString) as Map<String, dynamic>;
+  }
+  catch (e)
+  {
+    return Response.badRequest(body: jsonEncode({'error': 'Invalid request body'}));
+  }
 
   final email = data['email'] as String?;
   final name = data['name'] as String?;
@@ -51,9 +58,16 @@ Future<Response> _registerHandler(Request req) async {
 }
 
 Future<Response> _loginHandler(Request req) async {
-  final bodyString = await req.readAsString();
-  final data = jsonDecode(bodyString);
-  print(data); // Log the received data for debugging
+  final Map<String, dynamic> data;
+  try
+  {
+    final bodyString = await req.readAsString();
+    data = jsonDecode(bodyString) as Map<String, dynamic>;
+  }
+  catch (e)
+  {
+    return Response.badRequest(body: jsonEncode({'error': 'Invalid request body'}));
+  }
 
   final email = data['email'] as String?;
   final password = data['password'] as String?;
