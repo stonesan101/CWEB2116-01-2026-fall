@@ -2,6 +2,7 @@ abstract class AuthService {
   Future<String?> logIn(String email, String password);
   Future<String?> register(String name, String email, String password);
   Future<void> signOut();
+  Future<bool> isLoggedIn();
 }
 
 class FakeAuthService implements AuthService {
@@ -47,5 +48,10 @@ class FakeAuthService implements AuthService {
   Future<void> signOut() async {
     await Future.delayed(const Duration(milliseconds: 300));
     _currentUser = null;
+  }
+
+  @override
+  Future<bool> isLoggedIn() async {
+    return _currentUser != null;
   }
 }

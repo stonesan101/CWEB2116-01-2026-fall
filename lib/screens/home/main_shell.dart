@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../auth/auth_service.dart';
 import '../history/history_screen.dart';
 import '../settings/settings_screen.dart';
 import 'home_screen.dart';
 
 class MainShell extends StatefulWidget {
-  const MainShell({super.key});
+  const MainShell({super.key, required this.authService});
+
+  final AuthService authService;
 
   @override
   State<MainShell> createState() => _MainShellState();
@@ -18,6 +21,7 @@ class _MainShellState extends State<MainShell> {
   Widget build(BuildContext context) {
     final pages = [
       HomeScreen(
+        authService: widget.authService,
         onViewHistory: () {
           setState(() => selectedIndex = 1);
         },

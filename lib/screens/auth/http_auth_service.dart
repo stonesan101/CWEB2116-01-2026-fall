@@ -81,4 +81,10 @@ class HttpAuthService implements AuthService {
   Future<String?> getToken() async {
     return _storage.read(key: _tokenKey);
   }
+
+  @override
+  Future<bool> isLoggedIn() async {
+    final token = await getToken();
+    return token != null;
+  }
 }

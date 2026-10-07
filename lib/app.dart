@@ -15,7 +15,6 @@ class ObjectScannerApp extends StatelessWidget {
   ObjectScannerApp({super.key, required String baseUrl})
       : _auth = HttpAuthService(baseUrl: baseUrl);
 
-  // One shared instance so a logged-in session is consistent across the app.
   final AuthService _auth;
 
   @override
@@ -24,8 +23,7 @@ class ObjectScannerApp extends StatelessWidget {
       title: 'Poki App',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      // TEMP: start on Home for device testing; switch back to AppRoutes.login.
-      initialRoute: AppRoutes.home,
+      home: MainShell(authService: _auth),
       routes: {
         AppRoutes.login: (context) => LoginScreen(
               authService: _auth,
@@ -46,7 +44,7 @@ class ObjectScannerApp extends StatelessWidget {
               },
               onLoginTap: () => Navigator.of(context).pop(),
             ),
-        AppRoutes.home: (_) => const MainShell(),
+        AppRoutes.home: (context) => MainShell(authService: _auth),
         AppRoutes.scan: (_) => const ScanScreen(),
         AppRoutes.camera: (_) => const CameraScreen(),
         AppRoutes.result: (_) => const ResultScreen(),

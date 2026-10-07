@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import '../../../app_routes.dart';
+import '../auth/auth_service.dart';
 
 
 class HomeScreen extends StatefulWidget {
+  final AuthService authService;
   final VoidCallback onViewHistory;
 
   const HomeScreen({
     super.key,
+    required this.authService,
     required this.onViewHistory,
   });
 
@@ -58,7 +61,15 @@ class _HomeScreenState extends State<HomeScreen>
           IconButton(
             tooltip: 'Profile and login',
             icon: const Icon(Icons.account_circle_outlined),
-            onPressed: () {
+            onPressed: () async {
+              final loggedIn = await widget.authService.isLoggedIn();
+              if (!context.mounted) return;
+              if (loggedIn) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('You are already logged in.')),
+                );
+                return;
+              }
               Navigator.pushNamed(context, AppRoutes.login);
             },
           ),
