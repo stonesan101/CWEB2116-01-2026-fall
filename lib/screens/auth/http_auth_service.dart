@@ -79,7 +79,11 @@ class HttpAuthService implements AuthService {
   }
 
   Future<String?> getToken() async {
-    return _storage.read(key: _tokenKey);
+    try {
+      return await _storage.read(key: _tokenKey);
+    } catch (_) {
+      return null;
+    }
   }
 
   @override
