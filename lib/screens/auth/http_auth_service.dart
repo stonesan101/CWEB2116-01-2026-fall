@@ -11,6 +11,7 @@ class HttpAuthService implements AuthService {
   final String baseUrl;
 
   static const _tokenKey = 'auth_token';
+  static const _nameKey = 'auth_name';
   final _storage = const FlutterSecureStorage();
 
   @override
@@ -42,7 +43,12 @@ class HttpAuthService implements AuthService {
       return 'Login succeeded but no token was returned';
     }
 
+    final name = data['name'] as String?;
+
     await _storage.write(key: _tokenKey, value: token);
+    if (name != null) {
+      await _storage.write(key: _nameKey, value: name);
+    }
     return null; // success
   }
 
@@ -76,6 +82,7 @@ class HttpAuthService implements AuthService {
   @override
   Future<void> signOut() async {
     await _storage.delete(key: _tokenKey);
+    await _storage.delete(key: _nameKey);
   }
 
   Future<String?> getToken() async {
@@ -90,5 +97,14 @@ class HttpAuthService implements AuthService {
   Future<bool> isLoggedIn() async {
     final token = await getToken();
     return token != null;
+  }
+
+  @override
+  Future<String?> getDisplayName() async {
+    try {
+      return await _storage.read(key: _nameKey);
+    } catch (_) {
+      return null;
+    }
   }
 }

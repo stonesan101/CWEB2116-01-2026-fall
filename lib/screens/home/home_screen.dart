@@ -35,9 +35,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// Slowly rotates the Poké Ball watermark in the hero card.
   late final AnimationController _spinController;
 
+  /// Whether the user is really authenticated, checked once per time this
+  /// screen is built fresh (e.g. after login or sign-out navigates here).
+  late final Future<bool> _loggedIn;
+
   @override
   void initState() {
     super.initState();
+
+    _loggedIn = widget.authService.isLoggedIn();
 
     _animationController = AnimationController(
       vsync: this,
@@ -138,17 +144,34 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           children: [
             _entrance(
               0,
-              _UserStatusCard(
-                session: widget.session,
-                greeting: greetingFor(DateTime.now()),
-                onTap: () async {
-                  final loggedIn = await widget.authService.isLoggedIn();
-                  if (!context.mounted) return;
-                  if (loggedIn) {
-                    widget.onOpenSettings();
-                  } else {
-                    Navigator.pushNamed(context, AppRoutes.login);
-                  }
+              FutureBuilder<bool>(
+                future: _loggedIn,
+                builder: (context, snapshot) {
+                  final reallySignedIn = snapshot.data ?? false;
+                  final displaySession = UserSession(
+                    displayName: reallySignedIn
+                        ? widget.session.displayName
+                        : 'Guest',
+                    isSignedIn: reallySignedIn,
+                    isOffline: widget.session.isOffline,
+                  );
+
+                  return _UserStatusCard(
+                    session: displaySession,
+                    greeting: greetingFor(DateTime.now()),
+                    onTap: () {
+                      if (reallySignedIn) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('You are already logged in.'),
+                          ),
+                        );
+                        widget.onOpenSettings();
+                      } else {
+                        Navigator.pushNamed(context, AppRoutes.login);
+                      }
+                    },
+                  );
                 },
               ),
             ),

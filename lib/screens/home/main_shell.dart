@@ -38,7 +38,7 @@ class _MainShellState extends State<MainShell> {
         onOpenSettings: () => _selectTab(_settingsIndex),
       ),
       const HistoryScreen(),
-      const SettingsScreen(),
+      SettingsScreen(authService: widget.authService),
     ];
 
     // Back from History or Settings returns to Home instead of closing the app.

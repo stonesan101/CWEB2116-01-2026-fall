@@ -22,7 +22,8 @@ Future<void> pumpApp(
   await tester.pumpWidget(
     ObjectScannerApp(baseUrl: 'http://localhost:8080', session: session),
   );
-  // Let the dashboard's entrance animation finish.
+  // Let the dashboard's entrance animation finish, and let the real
+  // isLoggedIn() check resolve.
   await tester.pump(const Duration(seconds: 1));
 }
 
@@ -34,9 +35,10 @@ int selectedTab(WidgetTester tester) =>
 
 void main() {
   setUp(() {
-    // Avoids hitting the real platform channel (no OS keychain exists in
-    // a plain `flutter test` run, so the real call would hang forever).
-    FlutterSecureStorage.setMockInitialValues({});
+    // Most tests assume a signed-in user (matching UserSession.mock's
+    // isSignedIn: true), so pre-seed a fake token here. The one test that
+    // checks the logged-out path clears this itself.
+    FlutterSecureStorage.setMockInitialValues({'auth_token': 'test-token'});
   });
 
   test('Greeting follows the time of day', () {
@@ -90,16 +92,15 @@ void main() {
     expect(find.byType(SettingsScreen), findsOneWidget);
   });
 
-  // The status card's tap now checks the real AuthService instead of the
-  // mock session's isSignedIn flag. No token is ever stored in a test
-  // environment, so tapping it always routes to Login here, regardless of
-  // UserSession.mock's isSignedIn value.
+  // With no stored token, the real auth check reports logged out, so the
+  // card shows "Guest" instead of "Trainer" and tapping it goes to Login.
   testWidgets('User status card opens Login when not really authenticated', (
     WidgetTester tester,
   ) async {
+    FlutterSecureStorage.setMockInitialValues({});
     await pumpApp(tester);
 
-    await tester.tap(greeting);
+    await tester.tap(find.text('Guest'));
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
@@ -117,7 +118,9 @@ void main() {
     expect(selectedTab(tester), 1);
 
     await tester.state<NavigatorState>(find.byType(Navigator)).maybePop();
-    await tester.pump();
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
 
     expect(selectedTab(tester), 0);
     expect(greeting, findsOneWidget);

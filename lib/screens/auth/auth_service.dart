@@ -3,11 +3,13 @@ abstract class AuthService {
   Future<String?> register(String name, String email, String password);
   Future<void> signOut();
   Future<bool> isLoggedIn();
+  Future<String?> getDisplayName();
 }
 
 class FakeAuthService implements AuthService {
 
   final Map<String, String> users = {};
+  final Map<String, String> _names = {};
 
   String? _currentUser;
   String? get currentUser => _currentUser;
@@ -40,6 +42,7 @@ class FakeAuthService implements AuthService {
     }
 
     users[key] = password;
+    _names[key] = name;
 
     return null; //successful registration
   }
@@ -53,5 +56,11 @@ class FakeAuthService implements AuthService {
   @override
   Future<bool> isLoggedIn() async {
     return _currentUser != null;
+  }
+
+  @override
+  Future<String?> getDisplayName() async {
+    if (_currentUser == null) return null;
+    return _names[_currentUser];
   }
 }

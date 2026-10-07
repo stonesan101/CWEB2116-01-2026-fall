@@ -1,12 +1,13 @@
 abstract class UserStore {
   Future<bool> exists(String email);
   Future<String?> getPasswordHash(String email);
-  Future<void> save(String email, String passwordHash);
+  Future<void> save(String email, String passwordHash, String name);
+  Future<String?> getName(String email);
   Future<bool> isAdmin(String email);
 }
 
 class InMemoryUserStore implements UserStore {
-  final Map<String, String> _users = {};
+  final Map<String, ({String passwordHash, String name})> _users = {};
   final Set<String> _admins;
 
   InMemoryUserStore({Set<String> admins = const {}})
@@ -21,12 +22,17 @@ class InMemoryUserStore implements UserStore {
 
   @override
   Future<String?> getPasswordHash(String email) async {
-    return _users[_normalize(email)];
+    return _users[_normalize(email)]?.passwordHash;
   }
 
   @override
-  Future<void> save(String email, String passwordHash) async {
-    _users[_normalize(email)] = passwordHash;
+  Future<void> save(String email, String passwordHash, String name) async {
+    _users[_normalize(email)] = (passwordHash: passwordHash, name: name);
+  }
+
+  @override
+  Future<String?> getName(String email) async {
+    return _users[_normalize(email)]?.name;
   }
 
   @override

@@ -52,7 +52,7 @@ Future<Response> _registerHandler(Request req) async {
   }
 
   final hashedPassword = BCrypt.hashpw(password, BCrypt.gensalt());
-  await _userStore.save(email, hashedPassword);
+  await _userStore.save(email, hashedPassword, name);
 
   return Response.ok(jsonEncode({'message': 'Registered successfully'})); //Placeholder text
 }
@@ -92,8 +92,13 @@ Future<Response> _loginHandler(Request req) async {
   );
 
   final token = jwt.sign(_jwtSecret, expiresIn: Duration(hours: 1));
+  final name = await _userStore.getName(email);
 
-  return Response.ok(jsonEncode({'message': 'Logged in successfully', 'token': token}));
+  return Response.ok(jsonEncode({
+    'message': 'Logged in successfully',
+    'token': token,
+    'name': name,
+  }));
 }
 
 Response _meHandler(Request req) {
@@ -196,6 +201,5 @@ void main(List<String> args) async {
     .toSet();
     _userStore = InMemoryUserStore(admins: adminEmails);
 
-  final server = await serve(handler, ip, port);
-  print('Server listening on port ${server.port}');
+  await serve(handler, ip, port);
 }
