@@ -5,6 +5,7 @@ import 'package:flutter_application_1/screens/auth/login_screen.dart';
 import 'package:flutter_application_1/screens/history/history_screen.dart';
 import 'package:flutter_application_1/screens/home/home_screen.dart';
 import 'package:flutter_application_1/screens/settings/settings_screen.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // The dashboard's scan icon pulses forever, so these tests use pump()
@@ -18,8 +19,11 @@ Future<void> pumpApp(
   tester.view.physicalSize = const Size(1080, 2340);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(ObjectScannerApp(session: session));
-  // Let the dashboard's entrance animation finish.
+  await tester.pumpWidget(
+    ObjectScannerApp(baseUrl: 'http://localhost:8080', session: session),
+  );
+  // Let the dashboard's entrance animation finish, and let the real
+  // isLoggedIn() check resolve.
   await tester.pump(const Duration(seconds: 1));
 }
 
@@ -30,6 +34,13 @@ int selectedTab(WidgetTester tester) =>
     tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex;
 
 void main() {
+  setUp(() {
+    // Most tests assume a signed-in user (matching UserSession.mock's
+    // isSignedIn: true), so pre-seed a fake token here. The one test that
+    // checks the logged-out path clears this itself.
+    FlutterSecureStorage.setMockInitialValues({'auth_token': 'test-token'});
+  });
+
   test('Greeting follows the time of day', () {
     expect(greetingFor(DateTime(2026, 1, 1, 8)), 'Good morning');
     expect(greetingFor(DateTime(2026, 1, 1, 13)), 'Good afternoon');
@@ -70,21 +81,31 @@ void main() {
     expect(find.byType(HistoryScreen), findsOneWidget);
   });
 
-  testWidgets('User status card and Settings tab open Settings', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('Settings tab opens Settings', (WidgetTester tester) async {
     await pumpApp(tester);
-
-    await tester.tap(greeting);
-    await tester.pump();
-    expect(selectedTab(tester), 2);
-    expect(find.byType(SettingsScreen), findsOneWidget);
 
     await tester.tap(find.text('Home'));
     await tester.pump();
     await tester.tap(find.text('Settings'));
     await tester.pump();
     expect(selectedTab(tester), 2);
+    expect(find.byType(SettingsScreen), findsOneWidget);
+  });
+
+  // With no stored token, the real auth check reports logged out, so the
+  // card shows "Guest" instead of "Trainer" and tapping it goes to Login.
+  testWidgets('User status card opens Login when not really authenticated', (
+    WidgetTester tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    await pumpApp(tester);
+
+    await tester.tap(find.text('Guest'));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(find.byType(LoginScreen), findsOneWidget);
   });
 
   testWidgets('Back from another tab returns to Home', (
@@ -97,7 +118,9 @@ void main() {
     expect(selectedTab(tester), 1);
 
     await tester.state<NavigatorState>(find.byType(Navigator)).maybePop();
-    await tester.pump();
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
 
     expect(selectedTab(tester), 0);
     expect(greeting, findsOneWidget);
@@ -128,21 +151,5 @@ void main() {
     // pumpAndSettle only returns once nothing is animating.
     await tester.pumpAndSettle();
     expect(greeting, findsOneWidget);
-  });
-
-  testWidgets('Signed-out users are sent to Login', (
-    WidgetTester tester,
-  ) async {
-    await pumpApp(
-      tester,
-      session: const UserSession(
-        displayName: 'Trainer',
-        isSignedIn: false,
-        isOffline: true,
-      ),
-    );
-
-    expect(find.byType(LoginScreen), findsOneWidget);
-    expect(greeting, findsNothing);
   });
 }

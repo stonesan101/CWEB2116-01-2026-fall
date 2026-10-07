@@ -2,13 +2,19 @@ import 'package:flutter/material.dart';
 
 import '../../models/user_session.dart';
 import '../../theme/app_theme.dart';
+import '../auth/auth_service.dart';
 import '../history/history_screen.dart';
 import '../settings/settings_screen.dart';
 import 'home_screen.dart';
 
 class MainShell extends StatefulWidget {
-  const MainShell({super.key, required this.session});
+  const MainShell({
+    super.key,
+    required this.authService,
+    required this.session,
+  });
 
+  final AuthService authService;
   final UserSession session;
 
   @override
@@ -27,11 +33,12 @@ class _MainShellState extends State<MainShell> {
   Widget build(BuildContext context) {
     final pages = [
       HomeScreen(
+        authService: widget.authService,
         session: widget.session,
         onOpenSettings: () => _selectTab(_settingsIndex),
       ),
       const HistoryScreen(),
-      const SettingsScreen(),
+      SettingsScreen(authService: widget.authService),
     ];
 
     // Back from History or Settings returns to Home instead of closing the app.

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../auth/auth_service.dart';
+
 import '../../app_routes.dart';
 import '../../models/user_session.dart';
 import '../../theme/app_theme.dart';
@@ -10,10 +12,12 @@ import '../../theme/app_theme.dart';
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
+    required this.authService,
     required this.session,
     required this.onOpenSettings,
   });
 
+  final AuthService authService;
   final UserSession session;
   final VoidCallback onOpenSettings;
 
@@ -31,9 +35,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// Slowly rotates the Poké Ball watermark in the hero card.
   late final AnimationController _spinController;
 
+  /// Whether the user is really authenticated, checked once per time this
+  /// screen is built fresh (e.g. after login or sign-out navigates here).
+  /// Also fetches the stored display name when signed in.
+  late final Future<({bool loggedIn, String? name})> _authState;
+
   @override
   void initState() {
     super.initState();
+
+    _authState = _loadAuthState();
 
     _animationController = AnimationController(
       vsync: this,
@@ -53,6 +64,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       vsync: this,
       duration: const Duration(seconds: 30),
     );
+  }
+
+  Future<({bool loggedIn, String? name})> _loadAuthState() async {
+    final loggedIn = await widget.authService.isLoggedIn();
+    final name = loggedIn ? await widget.authService.getDisplayName() : null;
+    return (loggedIn: loggedIn, name: name);
   }
 
   @override
@@ -134,10 +151,36 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           children: [
             _entrance(
               0,
-              _UserStatusCard(
-                session: widget.session,
-                greeting: greetingFor(DateTime.now()),
-                onTap: widget.onOpenSettings,
+              FutureBuilder<({bool loggedIn, String? name})>(
+                future: _authState,
+                builder: (context, snapshot) {
+                  final reallySignedIn = snapshot.data?.loggedIn ?? false;
+                  final resolvedName = snapshot.data?.name;
+                  final displaySession = UserSession(
+                    displayName: reallySignedIn
+                        ? (resolvedName ?? widget.session.displayName)
+                        : 'Guest',
+                    isSignedIn: reallySignedIn,
+                    isOffline: widget.session.isOffline,
+                  );
+
+                  return _UserStatusCard(
+                    session: displaySession,
+                    greeting: greetingFor(DateTime.now()),
+                    onTap: () {
+                      if (reallySignedIn) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('You are already logged in.'),
+                          ),
+                        );
+                        widget.onOpenSettings();
+                      } else {
+                        Navigator.pushNamed(context, AppRoutes.login);
+                      }
+                    },
+                  );
+                },
               ),
             ),
             const SizedBox(height: 20),
