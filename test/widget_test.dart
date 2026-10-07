@@ -93,7 +93,8 @@ void main() {
     await pumpApp(tester);
 
     await tester.tap(greeting);
-    await tester.pumpAndSettle();
+    await tester.pump(); // runs the tap handler up to the awaited isLoggedIn()
+    await tester.pump(); // completes the Future and processes the navigation
 
     expect(find.byType(LoginScreen), findsOneWidget);
   });
