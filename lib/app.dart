@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'app_routes.dart';
+import 'models/user_session.dart';
 import 'theme/app_theme.dart';
 import 'screens/auth/auth_service.dart';
 import 'screens/auth/http_auth_service.dart';
@@ -12,10 +13,14 @@ import 'screens/scan/scan_screen.dart';
 import 'screens/auth/register_screen.dart';
 
 class ObjectScannerApp extends StatelessWidget {
-  ObjectScannerApp({super.key, required String baseUrl})
-      : _auth = HttpAuthService(baseUrl: baseUrl);
+  ObjectScannerApp({
+    super.key,
+    required String baseUrl,
+    this.session = UserSession.mock,
+  }) : _auth = HttpAuthService(baseUrl: baseUrl);
 
   final AuthService _auth;
+  final UserSession session;
 
   @override
   Widget build(BuildContext context) {
@@ -23,7 +28,7 @@ class ObjectScannerApp extends StatelessWidget {
       title: 'Poki App',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      home: MainShell(authService: _auth),
+      home: MainShell(authService: _auth, session: session),
       routes: {
         AppRoutes.login: (context) => LoginScreen(
               authService: _auth,
@@ -44,7 +49,8 @@ class ObjectScannerApp extends StatelessWidget {
               },
               onLoginTap: () => Navigator.of(context).pop(),
             ),
-        AppRoutes.home: (context) => MainShell(authService: _auth),
+        AppRoutes.home: (context) =>
+            MainShell(authService: _auth, session: session),
         AppRoutes.scan: (_) => const ScanScreen(),
         AppRoutes.camera: (_) => const CameraScreen(),
         AppRoutes.result: (_) => const ResultScreen(),

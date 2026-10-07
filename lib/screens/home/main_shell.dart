@@ -1,69 +1,106 @@
 import 'package:flutter/material.dart';
 
+import '../../models/user_session.dart';
+import '../../theme/app_theme.dart';
 import '../auth/auth_service.dart';
 import '../history/history_screen.dart';
 import '../settings/settings_screen.dart';
 import 'home_screen.dart';
 
 class MainShell extends StatefulWidget {
-  const MainShell({super.key, required this.authService});
+  const MainShell({
+    super.key,
+    required this.authService,
+    required this.session,
+  });
 
   final AuthService authService;
+  final UserSession session;
 
   @override
   State<MainShell> createState() => _MainShellState();
 }
 
 class _MainShellState extends State<MainShell> {
-  int selectedIndex = 0;
+  static const _homeIndex = 0;
+  static const _settingsIndex = 2;
+
+  int selectedIndex = _homeIndex;
+
+  void _selectTab(int index) => setState(() => selectedIndex = index);
 
   @override
   Widget build(BuildContext context) {
     final pages = [
       HomeScreen(
         authService: widget.authService,
-        onViewHistory: () {
-          setState(() => selectedIndex = 1);
-        },
+        session: widget.session,
+        onOpenSettings: () => _selectTab(_settingsIndex),
       ),
       const HistoryScreen(),
       const SettingsScreen(),
     ];
 
-    return Scaffold(
-      body: pages[selectedIndex],
-      bottomNavigationBar: NavigationBarTheme(
-        data: const NavigationBarThemeData(
-          backgroundColor: Color(0xFF1D2C5E),
-          indicatorColor: Color(0xFFFFCB05),
-          labelTextStyle: WidgetStatePropertyAll(
-            TextStyle(color: Colors.white),
+    // Back from History or Settings returns to Home instead of closing the app.
+    return PopScope(
+      canPop: selectedIndex == _homeIndex,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _selectTab(_homeIndex);
+      },
+      child: Scaffold(
+        body: pages[selectedIndex],
+        // Same color as the page with a faint top edge (like the cards), so
+        // the bar blends in instead of sitting on top as a separate block.
+        bottomNavigationBar: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(
+              top: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+            ),
           ),
-          iconTheme: WidgetStatePropertyAll(
-            IconThemeData(color: Colors.white),
+          child: NavigationBarTheme(
+            data: NavigationBarThemeData(
+              backgroundColor: AppColors.background,
+              elevation: 0,
+              surfaceTintColor: Colors.transparent,
+              indicatorColor: AppColors.yellow,
+              labelTextStyle: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.selected)
+                    ? const TextStyle(
+                        color: AppColors.yellow,
+                        fontWeight: FontWeight.bold,
+                      )
+                    : const TextStyle(color: AppColors.textSecondary),
+              ),
+              // Dark icon on the yellow pill; dimmed icons for the other tabs.
+              iconTheme: WidgetStateProperty.resolveWith(
+                (states) => IconThemeData(
+                  color: states.contains(WidgetState.selected)
+                      ? AppColors.background
+                      : AppColors.textSecondary,
+                ),
+              ),
+            ),
+            child: NavigationBar(
+              selectedIndex: selectedIndex,
+              onDestinationSelected: _selectTab,
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home),
+                  label: 'Home',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.history),
+                  label: 'History',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.settings_outlined),
+                  selectedIcon: Icon(Icons.settings),
+                  label: 'Settings',
+                ),
+              ],
+            ),
           ),
-        ),
-        child: NavigationBar(
-          selectedIndex: selectedIndex,
-          onDestinationSelected: (index) {
-            setState(() => selectedIndex = index);
-          },
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home),
-              label: 'Home',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.history),
-              label: 'History',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.settings_outlined),
-              selectedIcon: Icon(Icons.settings),
-              label: 'Settings',
-            ),
-          ],
         ),
       ),
     );
