@@ -1,23 +1,35 @@
 import 'package:flutter/material.dart';
-import '../../../app_routes.dart';
 
+import '../../app_routes.dart';
+import '../../models/user_session.dart';
+import '../../theme/app_theme.dart';
 
+/// Dashboard: user status, the main scan action and recent scans.
+/// History and Settings live in the bottom navigation bar. Runs entirely on
+/// local data, no backend needed.
 class HomeScreen extends StatefulWidget {
-  final VoidCallback onViewHistory;
-
   const HomeScreen({
     super.key,
-    required this.onViewHistory,
+    required this.session,
+    required this.onOpenSettings,
   });
+
+  final UserSession session;
+  final VoidCallback onOpenSettings;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen>
-    with SingleTickerProviderStateMixin {
+class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   late final AnimationController _animationController;
   late final Animation<double> _pulseAnimation;
+
+  /// Drives the one-time staggered fade/slide-in of the dashboard sections.
+  late final AnimationController _introController;
+
+  /// Slowly rotates the Poké Ball watermark in the hero card.
+  late final AnimationController _spinController;
 
   @override
   void initState() {
@@ -26,309 +38,501 @@ class _HomeScreenState extends State<HomeScreen>
     _animationController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),
-    )..repeat(reverse: true);
-
-    _pulseAnimation = Tween<double>(
-      begin: 0.99,
-      end: 1.02,
-    ).animate(
-      CurvedAnimation(
-        parent: _animationController,
-        curve: Curves.easeInOut,
-      ),
     );
+
+    _pulseAnimation = Tween<double>(begin: 0.99, end: 1.02).animate(
+      CurvedAnimation(parent: _animationController, curve: Curves.easeInOut),
+    );
+
+    _introController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 700),
+    );
+
+    _spinController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 30),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+
+    // Respect the system "remove animations" setting.
+    if (MediaQuery.of(context).disableAnimations) {
+      _introController.value = 1;
+      _spinController.stop();
+      _animationController.stop();
+    } else {
+      if (_introController.value == 0) _introController.forward();
+      if (!_animationController.isAnimating) {
+        _animationController.repeat(reverse: true);
+      }
+      if (!_spinController.isAnimating) _spinController.repeat();
+    }
   }
 
   @override
   void dispose() {
     _animationController.dispose();
+    _introController.dispose();
+    _spinController.dispose();
     super.dispose();
+  }
+
+  void _startScanning() => Navigator.pushNamed(context, AppRoutes.scan);
+
+  /// Fades and slides a dashboard section in, [index] steps after the first.
+  Widget _entrance(int index, Widget child) {
+    final start = index * 0.15;
+    final animation = CurvedAnimation(
+      parent: _introController,
+      curve: Interval(start, start + 0.55, curve: Curves.easeOutCubic),
+    );
+
+    return FadeTransition(
+      opacity: animation,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 0.08),
+          end: Offset.zero,
+        ).animate(animation),
+        child: child,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFF10182F),
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        backgroundColor: const Color(0xFF1D2C5E),
-        foregroundColor: Colors.white,
-        title: const Text('Pokemon Card Scanner'),
-        actions: [
-          IconButton(
-            tooltip: 'Profile and login',
-            icon: const Icon(Icons.account_circle_outlined),
-            onPressed: () {
-              Navigator.pushNamed(context, AppRoutes.login);
-            },
-          ),
-        ],
+    // Soft glow at the top so the background isn't one flat color. It sits
+    // behind the whole screen, header included, so there's no seam.
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: RadialGradient(
+          center: Alignment(-0.6, -1.1),
+          radius: 1.3,
+          colors: [AppColors.glow, AppColors.background],
+        ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          Text(
-            'Welcome back!',
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    ),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        // Transparent so the header blends into the page instead of looking
+        // like a separate bar.
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          backgroundColor: Colors.transparent,
+          foregroundColor: AppColors.textPrimary,
+          scrolledUnderElevation: 0,
+          title: const Text(
+            'Poki App',
+            style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
           ),
-          const SizedBox(height: 8),
-          Text(
-            'Scan and organize your cards in one place.',
-            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      color: const Color(0xFFD9E1FF),
-                    ),
-          ),
-          const SizedBox(height: 24),
-
-          // Main hero section
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [
-                  Color(0xFFE3350D),
-                  Color(0xFFFFCB05),
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
+        ),
+        body: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            _entrance(
+              0,
+              _UserStatusCard(
+                session: widget.session,
+                greeting: greetingFor(DateTime.now()),
+                onTap: widget.onOpenSettings,
               ),
-              borderRadius: BorderRadius.circular(24),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Builder(
-                  builder: (context) {
-                    final reduceMotion = MediaQuery.of(context).disableAnimations;
+            const SizedBox(height: 20),
 
-                    return ScaleTransition(
-                      scale: reduceMotion
-                          ? const AlwaysStoppedAnimation<double>(1.0)
-                          : _pulseAnimation,
-                      child: const Icon(
-                        Icons.document_scanner_outlined,
-                        color: Colors.white,
-                        size: 44,
-                        semanticLabel: 'Document scanner',
+            // Main hero section
+            _entrance(
+              1,
+              Container(
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  // Pokémon blue: keeps white text readable and lets the red Poké Ball stand out.
+                  gradient: const LinearGradient(
+                    colors: [AppColors.blue, AppColors.blueDark],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(24),
+                  // Blue glow underneath lifts the hero off the page.
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.blue.withValues(alpha: 0.45),
+                      blurRadius: 24,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Stack(
+                  children: [
+                    Positioned(
+                      right: -60,
+                      bottom: -60,
+                      child: RotationTransition(
+                        turns: _spinController,
+                        child: Image.asset(
+                          'assets/images/poke_ball.png',
+                          width: 180,
+                          height: 180,
+                          opacity: const AlwaysStoppedAnimation(0.7),
+                          excludeFromSemantics: true,
+                        ),
                       ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'Ready to scan?',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 26,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Scan multiple cards during one session and review the results afterward.',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 15,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFFFCB05),
-                    foregroundColor: const Color(0xFF1D2C5E),
-                  ),
-                  onPressed: () {
-                    Navigator.pushNamed(context, AppRoutes.scan);
-                  },
-                  icon: const Icon(Icons.camera_alt),
-                  label: const Text('Start Scanning'),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 28),
-
-          Text(
-            'Your Activity',
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
                     ),
-          ),
-          const SizedBox(height: 12),
+                    Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Builder(
+                                builder: (context) {
+                                  final reduceMotion = MediaQuery.of(context)
+                                      .disableAnimations;
 
-          Row(
-            children: const [
-              _StatCard(
-                value: '8',
-                label: 'Cards Scanned',
-                icon: Icons.style,
-              ),
-              SizedBox(width: 12),
-              _StatCard(
-                value: '3',
-                label: 'Sessions',
-                icon: Icons.history,
-              ),
-            ],
-          ),
-          const SizedBox(height: 28),
-
-          Text(
-            'Recent Scans',
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
+                                  return ScaleTransition(
+                                    scale: reduceMotion
+                                        ? const AlwaysStoppedAnimation<double>(
+                                            1.0,
+                                          )
+                                        : _pulseAnimation,
+                                    child: const Icon(
+                                      Icons.document_scanner_outlined,
+                                      color: AppColors.textPrimary,
+                                      size: 36,
+                                      semanticLabel: 'Document scanner',
+                                    ),
+                                  );
+                                },
+                              ),
+                              const SizedBox(width: 12),
+                              const Expanded(
+                                child: Text(
+                                  'Ready to scan?',
+                                  style: TextStyle(
+                                    color: AppColors.textPrimary,
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          // Right padding keeps the text clear of the Poké Ball.
+                          const Padding(
+                            padding: EdgeInsets.only(right: 110),
+                            child: Text(
+                              'Scan your cards and review them in one place.',
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontSize: 15,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          _Pressable(
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.yellow,
+                                foregroundColor: AppColors.surface,
+                              ),
+                              onPressed: _startScanning,
+                              icon: const Icon(Icons.camera_alt),
+                              label: const Text('Start Scanning'),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            color: const Color(0xFF1D2C5E),
-            child: ListTile(
-              leading: const CircleAvatar(
-                backgroundColor: Color(0xFFE3350D),
-                foregroundColor: Colors.white,
-                child: Icon(Icons.style),
-              ),
-              title: const Text(
-                'Latest scan session',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
+                  ],
                 ),
-              ),
-              subtitle: const Text(
-                '3 cards scanned today',
-                style: TextStyle(
-                  color: Color(0xFFD9E1FF),
-                ),
-              ),
-              trailing: const Icon(
-                Icons.chevron_right,
-                color: Colors.white,
               ),
             ),
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: const Color(0xFFFFCB05),
-              side: const BorderSide(color: Color(0xFFFFCB05)),
-            ),
-            onPressed: widget.onViewHistory,
-            icon: const Icon(Icons.history),
-            label: const Text('View Scan History'),
-          ),
-          const SizedBox(height: 28),
+            const SizedBox(height: 28),
 
-          Text(
-            'How It Works',
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    ),
-          ),
-          const SizedBox(height: 12),
-          const _StepTile(
-            number: '1',
-            title: 'Scan',
-            description: 'Point your camera at a card.',
-          ),
-          const _StepTile(
-            number: '2',
-            title: 'Review',
-            description: 'Check the detected card information.',
-          ),
-          const _StepTile(
-            number: '3',
-            title: 'Save',
-            description: 'Keep your scanned cards in history.',
-          ),
-        ],
+            _entrance(
+              2,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const _SectionTitle('Recent Scans'),
+                  const SizedBox(height: 12),
+                  const _RecentScansEmpty(),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _StatCard extends StatelessWidget {
-  const _StatCard({
-    required this.value,
-    required this.label,
-    required this.icon,
+/// "Good morning" / "Good afternoon" / "Good evening" for the given time.
+String greetingFor(DateTime time) {
+  if (time.hour < 12) return 'Good morning';
+  if (time.hour < 18) return 'Good afternoon';
+  return 'Good evening';
+}
+
+/// Shrinks its child slightly while pressed, then springs back.
+class _Pressable extends StatefulWidget {
+  const _Pressable({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_Pressable> createState() => _PressableState();
+}
+
+class _PressableState extends State<_Pressable> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed != value) setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      onPointerDown: (_) => _setPressed(true),
+      onPointerUp: (_) => _setPressed(false),
+      onPointerCancel: (_) => _setPressed(false),
+      child: AnimatedScale(
+        scale: _pressed ? 0.96 : 1,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// Shows who is signed in and whether the app is connected. Tapping it opens
+/// Profile & Settings.
+///
+/// Displays the display name only. Email and account IDs are deliberately
+/// left off the dashboard.
+class _UserStatusCard extends StatelessWidget {
+  const _UserStatusCard({
+    required this.session,
+    required this.greeting,
+    required this.onTap,
   });
 
-  final String value;
-  final String label;
+  final UserSession session;
+  final String greeting;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final dotColor = session.isOffline ? AppColors.yellow : AppColors.online;
+
+    return _Pressable(
+      child: Card(
+        color: AppColors.surface,
+        margin: EdgeInsets.zero,
+        elevation: 6,
+        shadowColor: Colors.black,
+        shape: AppShapes.card,
+        clipBehavior: Clip.antiAlias,
+        child: Semantics(
+          button: true,
+          label: 'Open profile and settings',
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 26,
+                    backgroundColor: AppColors.yellow,
+                    foregroundColor: AppColors.surface,
+                    child: Text(
+                      session.initial,
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          greeting,
+                          style: const TextStyle(
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        Text(
+                          session.displayName,
+                          style: Theme.of(context).textTheme.titleLarge
+                              ?.copyWith(
+                                color: AppColors.textPrimary,
+                                fontWeight: FontWeight.bold,
+                              ),
+                        ),
+                        const SizedBox(height: 4),
+                        Semantics(
+                          label: 'Account status: ${session.statusLabel}',
+                          excludeSemantics: true,
+                          child: Row(
+                            // Keeps the dot beside the first line when large
+                            // text wraps the label.
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(top: 5),
+                                child: Icon(
+                                  Icons.circle,
+                                  size: 10,
+                                  color: dotColor,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  session.statusLabel,
+                                  style: const TextStyle(
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(
+                    Icons.chevron_right,
+                    color: AppColors.textSecondary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Empty state for Recent Scans. Doubles as onboarding with a compact
+/// Scan -> Review -> Save row; the hero's Start Scanning button is the action.
+class _RecentScansEmpty extends StatelessWidget {
+  const _RecentScansEmpty();
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: AppColors.surface,
+      margin: EdgeInsets.zero,
+      elevation: 6,
+      shadowColor: Colors.black,
+      shape: AppShapes.card,
+      child: const Padding(
+        padding: EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'No scans yet',
+              style: TextStyle(
+                color: AppColors.textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            SizedBox(height: 4),
+            Text(
+              'Your scans will appear here.',
+              style: TextStyle(color: AppColors.textSecondary),
+            ),
+            SizedBox(height: 16),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _StepIcon(icon: Icons.camera_alt_outlined, label: 'Scan'),
+                _StepArrow(),
+                _StepIcon(icon: Icons.fact_check_outlined, label: 'Review'),
+                _StepArrow(),
+                _StepIcon(icon: Icons.bookmark_add_outlined, label: 'Save'),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      style: Theme.of(context).textTheme.titleLarge
+          ?.copyWith(color: AppColors.textPrimary, fontWeight: FontWeight.bold),
+    );
+  }
+}
+
+class _StepIcon extends StatelessWidget {
+  const _StepIcon({required this.icon, required this.label});
+
   final IconData icon;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
     return Expanded(
-      child: Card(
-        color: const Color(0xFF1D2C5E),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, color: const Color(0xFFFFCB05)),
-              const SizedBox(height: 12),
-              Text(
-                value,
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    ),
-              ),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Color(0xFFD9E1FF),
-                ),
-              ),
-            ],
+      child: Column(
+        children: [
+          CircleAvatar(
+            radius: 22,
+            backgroundColor: AppColors.yellow,
+            foregroundColor: AppColors.surface,
+            child: Icon(icon, size: 22),
           ),
-        ),
+          const SizedBox(height: 6),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: AppColors.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _StepTile extends StatelessWidget {
-  const _StepTile({
-    required this.number,
-    required this.title,
-    required this.description,
-  });
-
-  final String number;
-  final String title;
-  final String description;
+class _StepArrow extends StatelessWidget {
+  const _StepArrow();
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: CircleAvatar(
-        backgroundColor: const Color(0xFFFFCB05),
-        foregroundColor: const Color(0xFF1D2C5E),
-        child: Text(number),
-      ),
-      title: Text(
-        title,
-        style: const TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
-      subtitle: Text(
-        description,
-        style: const TextStyle(
-          color: Color(0xFFD9E1FF),
-        ),
+    return const Padding(
+      // Lines the arrow up with the middle of the step icons.
+      padding: EdgeInsets.only(top: 12),
+      child: Icon(
+        Icons.arrow_forward,
+        size: 18,
+        color: AppColors.textSecondary,
       ),
     );
   }
