@@ -1,0 +1,49 @@
+model_version: object-classifier-v0.1.0
+dataset_version: "cifar10-subset-v1"
+
+data:
+  train_dir: C:/ml-data/real/train
+  val_dir: C:/ml-data/real/val
+  image_size: 224
+  num_workers: 0
+  check_dataset: true
+
+model:
+  architecture: resnet18
+  pretrained: true
+
+training:
+  epochs: 5
+# Training configuration for the object classifier.
+# Change values here - never edit source code to run a new training.
+# Do NOT put passwords, API keys or connection strings in this file.
+
+model:
+  name: object-classifier
+  version: v0.1.0               # models/<name>-<version>/ and results/<name>-<version>/
+  architecture: mobilenet_v3_small   # mobilenet_v3_small | resnet18
+  pretrained: true              # start from ImageNet weights (downloaded once from pytorch.org, then cached)
+
+dataset:
+  root: data                    # expects data/train/<class>/*.jpg and data/val/<class>/*.jpg
+  version: shapes-synthetic-v1  # label for the dataset used; record a new one when data changes
+  image_size: 96
+  num_workers: 0                # 0 is safest on Windows
+
+training:
+  epochs: 8
+  batch_size: 32
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  seed: 42
+  device: auto
+  device: auto                  # auto | cpu | cuda
+
+output:
+  models_dir: models
+  results_dir: results
+  export_onnx: true
+  overwrite: false              # refuse to overwrite an existing model version
+
+export:
+  onnx: false                   # true also writes model.onnx (pip install onnx)

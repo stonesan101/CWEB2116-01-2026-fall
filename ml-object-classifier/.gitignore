@@ -1,0 +1,44 @@
+# Environment / secrets
+.venv/
+venv/
+.env
+.env.*
+*.pem
+*.key
+credentials*.json
+secrets*
+
+# Data and artifacts stay out of source control
+data/
+models/
+results/
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Secrets - never commit (security requirement)
+.env
+.env.*
+*.key
+*.pem
+credentials*.json
+
+# Training data - kept in approved storage, not in Git
+data/*
+!data/.gitkeep
+
+# Model artifacts - stored in a secured location, not in Git
+models/*
+!models/.gitkeep
+*.pt
+*.pth
+*.onnx
+
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+# Run outputs (training_results.json files are small and may be committed with -f if the team wants them in Git)
+results/*
+!results/.gitkeep
