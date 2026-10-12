@@ -20,8 +20,11 @@ class SettingsScreen extends StatelessWidget {
             onTap: () async {
               await authService.signOut();
               if (!context.mounted) return;
-              Navigator.of(context)
-                  .pushNamedAndRemoveUntil(AppRoutes.login, (route) => false);
+              Navigator.of(context).pushNamedAndRemoveUntil(
+                AppRoutes.home,
+                (route) => false,
+                arguments: {'justSignedOut': true},
+              );
             },
           ),
         ],
