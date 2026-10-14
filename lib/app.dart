@@ -11,15 +11,24 @@ import 'screens/scan/camera_screen.dart';
 import 'screens/scan/result_screen.dart';
 import 'screens/scan/scan_screen.dart';
 import 'screens/auth/register_screen.dart';
+import 'services/identify_api.dart';
 
 class ObjectScannerApp extends StatelessWidget {
   ObjectScannerApp({
-    super.key,
+    Key? key,
     required String baseUrl,
-    this.session = UserSession.mock,
-  }) : _auth = HttpAuthService(baseUrl: baseUrl);
+    UserSession session = UserSession.mock,
+  }) : this._(key, HttpAuthService(baseUrl: baseUrl), baseUrl, session);
+
+  ObjectScannerApp._(Key? key, this._auth, String baseUrl, this.session)
+      : _identifyApi = IdentifyApi(
+          baseUrl: Uri.parse(baseUrl),
+          tokenProvider: _auth.getToken,
+        ),
+        super(key: key);
 
   final AuthService _auth;
+  final IdentifyApi _identifyApi;
   final UserSession session;
 
   @override
@@ -51,7 +60,7 @@ class ObjectScannerApp extends StatelessWidget {
             ),
         AppRoutes.home: (context) =>
             MainShell(authService: _auth, session: session),
-        AppRoutes.scan: (_) => const ScanScreen(),
+        AppRoutes.scan: (_) => ScanScreen(identifyApi: _identifyApi),
         AppRoutes.camera: (_) => const CameraScreen(),
         AppRoutes.result: (_) => const ResultScreen(),
       },

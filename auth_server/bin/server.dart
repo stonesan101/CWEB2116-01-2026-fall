@@ -7,6 +7,7 @@ import 'dart:convert';
 import '../../lib/screens/auth/user_store.dart';
 import 'package:bcrypt/bcrypt.dart';
 import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
+import 'identify.dart';
 
 late final SecretKey _jwtSecret;
 
@@ -19,7 +20,8 @@ final _router = Router()
   ..post('/register', _registerHandler)
   ..post('/login', _loginHandler)
   ..get('/me', _meHandler)
-  ..get('/admin', _adminHandler);
+  ..get('/admin', _adminHandler)
+  ..post('/api/identify', (Request req) => handleIdentify(req, _jwtSecret));
 
 Response _rootHandler(Request req) {
   return Response.ok(jsonEncode({'message': 'Hello, World!'})); // Boot up placeholder text

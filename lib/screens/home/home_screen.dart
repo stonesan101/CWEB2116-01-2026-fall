@@ -4,6 +4,7 @@ import '../auth/auth_service.dart';
 
 import '../../app_routes.dart';
 import '../../models/user_session.dart';
+import '../../services/identify_api.dart';
 import '../../theme/app_theme.dart';
 
 /// Dashboard: user status, the main scan action and recent scans.
@@ -98,7 +99,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     super.dispose();
   }
 
-  void _startScanning() => Navigator.pushNamed(context, AppRoutes.scan);
+  Future<void> _startScanning() async {
+    final result = await Navigator.pushNamed(context, AppRoutes.scan);
+    if (!mounted || result is! IdentifyResult) return;
+    // Placeholder until the Identification Result screen (Story #9) exists.
+    final percent = (result.confidence * 100).round();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Identified: ${result.label} ($percent%)')),
+    );
+  }
 
   /// Fades and slides a dashboard section in, [index] steps after the first.
   Widget _entrance(int index, Widget child) {

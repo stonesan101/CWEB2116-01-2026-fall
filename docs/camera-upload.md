@@ -1,0 +1,58 @@
+# Camera upload to `POST /api/identify` (Story #15)
+
+The Scan screen uploads the captured card photo to the Dart API
+(`auth_server`), which checks the JWT, validates the image and returns a
+structured identification result. The Home screen shows the result.
+
+## Run it
+
+1. Start the API (from the repo root). Use your own long random secret:
+
+   ```bash
+   JWT_SECRET=<long-random-secret> dart run auth_server/bin/server.dart
+   ```
+
+   It listens on port 8080 (set `PORT` to change it).
+
+2. Run the app:
+
+   ```bash
+   flutter run
+   ```
+
+   On a real Android phone, forward the port first and point the app at it:
+
+   ```bash
+   adb reverse tcp:8080 tcp:8080
+   flutter run --dart-define=API_BASE_URL=http://localhost:8080
+   ```
+
+3. Register or log in, tap **Start Scanning**, take a photo and tap
+   **Find Card**. Home shows `Identified: <label> (<confidence>%)`.
+
+## API contract
+
+`POST /api/identify` with `Authorization: Bearer <jwt>` and a
+`multipart/form-data` body that has exactly one field, `image`.
+
+| Status | `error.code`             | When |
+|--------|--------------------------|------|
+| 200    | (none, `success: true`)  | Valid JPEG / PNG / WebP up to 5 MB |
+| 400    | `INVALID_UPLOAD`, `IMAGE_REQUIRED` | Missing, extra or malformed parts |
+| 401    | `AUTH_REQUIRED`, `AUTH_INVALID` | No token, or an invalid or expired token |
+| 413    | `FILE_TOO_LARGE`         | Image over 5 MB |
+| 415    | `INVALID_FILE`, `UNSUPPORTED_MEDIA_TYPE` | Not an image (checked by its bytes), or not multipart |
+
+The image is held only in memory and the client's filename is ignored, so
+an upload cannot write to or choose a path on the server.
+
+## Test it
+
+```bash
+flutter test test/ auth_server/test/identify_test.dart
+```
+
+- `test/identify_api_test.dart`: the app's upload client (multipart and
+  token, client-side checks, error handling, response parsing).
+- `auth_server/test/identify_test.dart`: the endpoint (auth, format, size,
+  path traversal and the response shape).
