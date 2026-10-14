@@ -139,6 +139,191 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  group('Settings', () {
+    /// Opens the Settings tab and lets the stored-session lookup resolve.
+    Future<void> openSettings(WidgetTester tester) async {
+      await pumpApp(tester);
+      await tester.tap(find.text('Settings'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    /// Scrolls the Settings list until [finder] has been built on screen.
+    Future<void> scrollTo(WidgetTester tester, Finder finder) =>
+        tester.scrollUntilVisible(
+          finder,
+          200,
+          scrollable: find.descendant(
+            of: find.byType(SettingsScreen),
+            matching: find.byType(Scrollable),
+          ),
+        );
+
+    testWidgets('shows profile, preferences and app info', (
+      WidgetTester tester,
+    ) async {
+      FlutterSecureStorage.setMockInitialValues({
+        'auth_token': 'test-token',
+        'auth_name': 'Ash',
+      });
+      await openSettings(tester);
+
+      expect(find.text('Ash'), findsOneWidget);
+      expect(find.text('Signed in'), findsOneWidget);
+      expect(find.text('Animations'), findsOneWidget);
+      expect(find.text('Scan sound'), findsNothing);
+      expect(find.text('Vibration'), findsOneWidget);
+      expect(find.text('Poki App'), findsWidgets);
+      expect(find.text('1.0.0'), findsOneWidget);
+      await scrollTo(tester, find.text('Sign out'));
+      expect(find.text('Sign out'), findsOneWidget);
+    });
+
+    testWidgets('does not show emails or tokens', (WidgetTester tester) async {
+      await openSettings(tester);
+
+      expect(find.textContaining('@'), findsNothing);
+      expect(find.textContaining('test-token'), findsNothing);
+    });
+
+    testWidgets('preference switches toggle', (WidgetTester tester) async {
+      await openSettings(tester);
+
+      final animations = find.widgetWithText(SwitchListTile, 'Animations');
+      expect(tester.widget<SwitchListTile>(animations).value, isTrue);
+
+      await tester.tap(animations);
+      await tester.pump();
+      expect(tester.widget<SwitchListTile>(animations).value, isFalse);
+    });
+
+    testWidgets('preferences keep their value after leaving Settings', (
+      WidgetTester tester,
+    ) async {
+      await openSettings(tester);
+
+      final animations = find.widgetWithText(SwitchListTile, 'Animations');
+      final vibration = find.widgetWithText(SwitchListTile, 'Vibration');
+      await tester.tap(animations);
+      await tester.tap(vibration);
+      await tester.pump();
+
+      // Leave Settings and come back.
+      await tester.tap(find.text('Home'));
+      await tester.pump();
+      await tester.tap(find.text('Settings'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(tester.widget<SwitchListTile>(animations).value, isFalse);
+      expect(tester.widget<SwitchListTile>(vibration).value, isFalse);
+    });
+
+    testWidgets('Animations switch stops and restarts dashboard motion', (
+      WidgetTester tester,
+    ) async {
+      await openSettings(tester);
+      final animations = find.widgetWithText(SwitchListTile, 'Animations');
+
+      // Off: the dashboard settles because nothing is animating.
+      await tester.tap(animations);
+      await tester.pump();
+      await tester.tap(find.text('Home'));
+      await tester.pumpAndSettle();
+      expect(greeting, findsOneWidget);
+      expect(tester.hasRunningAnimations, isFalse);
+
+      // Back on: the Poké Ball and scan icon move again.
+      await tester.tap(find.text('Settings'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(animations);
+      await tester.pump();
+      await tester.tap(find.text('Home'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.hasRunningAnimations, isTrue);
+    });
+
+    testWidgets('sign out asks for confirmation, then goes to Login', (
+      WidgetTester tester,
+    ) async {
+      await openSettings(tester);
+
+      await scrollTo(tester, find.text('Sign out'));
+      await tester.tap(find.text('Sign out'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Sign out?'), findsOneWidget);
+
+      // Cancel keeps the user signed in on Settings.
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Sign out?'), findsNothing);
+      expect(find.byType(SettingsScreen), findsOneWidget);
+
+      // Confirm signs out and replaces everything with Login.
+      await tester.tap(find.text('Sign out'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.widgetWithText(FilledButton, 'Sign out'));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(find.byType(SettingsScreen), findsNothing);
+
+      // The stored session is gone.
+      expect(
+        await const FlutterSecureStorage().read(key: 'auth_token'),
+        isNull,
+      );
+
+      // Back cannot return to Settings or Home: Login is the only screen.
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      expect(navigator.canPop(), isFalse);
+      await navigator.maybePop();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(find.byType(SettingsScreen), findsNothing);
+      expect(find.byType(NavigationBar), findsNothing);
+    });
+
+    testWidgets('signed-out users only see Sign in required', (
+      WidgetTester tester,
+    ) async {
+      FlutterSecureStorage.setMockInitialValues({});
+      await openSettings(tester);
+
+      expect(find.text('Sign in required'), findsOneWidget);
+      // No profile, preferences or sign out without a session.
+      expect(find.text('Preferences'), findsNothing);
+      expect(find.text('Animations'), findsNothing);
+      expect(find.text('Sign out'), findsNothing);
+
+      await tester.tap(find.text('Log in'));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(LoginScreen), findsOneWidget);
+    });
+
+    testWidgets('handles large text without overflowing', (
+      WidgetTester tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      await openSettings(tester);
+
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   testWidgets('Remove animations setting stops all dashboard motion', (
     WidgetTester tester,
   ) async {
