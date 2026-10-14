@@ -53,6 +53,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   bool get _reduceMotion =>
       _systemReduceMotion || !widget.preferences.animations;
 
+  /// Prevents the "Signed out" SnackBar from firing more than once per
+  /// screen instance (didChangeDependencies can run on every rebuild).
+  bool _signOutMessageShown = false;
+
   @override
   void initState() {
     super.initState();
@@ -91,6 +95,19 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     super.didChangeDependencies();
     _systemReduceMotion = MediaQuery.of(context).disableAnimations;
     _applyMotion();
+
+    if (!_signOutMessageShown) {
+      final args = ModalRoute.of(context)?.settings.arguments;
+      if (args is Map && args['justSignedOut'] == true) {
+        _signOutMessageShown = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Signed out')),
+          );
+        });
+      }
+    }
   }
 
   @override
