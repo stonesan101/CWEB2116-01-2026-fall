@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../auth/auth_service.dart';
 
 import '../../app_routes.dart';
+import '../../models/app_preferences.dart';
 import '../../models/user_session.dart';
 import '../../theme/app_theme.dart';
 
@@ -14,11 +15,15 @@ class HomeScreen extends StatefulWidget {
     super.key,
     required this.authService,
     required this.session,
+    required this.preferences,
     required this.onOpenSettings,
   });
 
   final AuthService authService;
   final UserSession session;
+
+  /// The Animations switch in Settings turns the dashboard motion off.
+  final AppPreferences preferences;
   final VoidCallback onOpenSettings;
 
   @override
@@ -40,11 +45,20 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// Also fetches the stored display name when signed in.
   late final Future<({bool loggedIn, String? name})> _authState;
 
+  /// The system "remove animations" accessibility setting.
+  bool _systemReduceMotion = false;
+
+  /// True when either the system setting or the app's Animations switch
+  /// asks for no motion.
+  bool get _reduceMotion =>
+      _systemReduceMotion || !widget.preferences.animations;
+
   @override
   void initState() {
     super.initState();
 
     _authState = _loadAuthState();
+    widget.preferences.addListener(_onPreferencesChanged);
 
     _animationController = AnimationController(
       vsync: this,
@@ -75,9 +89,25 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _systemReduceMotion = MediaQuery.of(context).disableAnimations;
+    _applyMotion();
+  }
 
-    // Respect the system "remove animations" setting.
-    if (MediaQuery.of(context).disableAnimations) {
+  @override
+  void didUpdateWidget(HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.preferences != widget.preferences) {
+      oldWidget.preferences.removeListener(_onPreferencesChanged);
+      widget.preferences.addListener(_onPreferencesChanged);
+      _applyMotion();
+    }
+  }
+
+  void _onPreferencesChanged() => setState(_applyMotion);
+
+  /// Starts or stops every dashboard animation to match [_reduceMotion].
+  void _applyMotion() {
+    if (_reduceMotion) {
       _introController.value = 1;
       _spinController.stop();
       _animationController.stop();
@@ -92,6 +122,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    widget.preferences.removeListener(_onPreferencesChanged);
     _animationController.dispose();
     _introController.dispose();
     _spinController.dispose();
@@ -230,25 +261,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         children: [
                           Row(
                             children: [
-                              Builder(
-                                builder: (context) {
-                                  final reduceMotion = MediaQuery.of(context)
-                                      .disableAnimations;
-
-                                  return ScaleTransition(
-                                    scale: reduceMotion
-                                        ? const AlwaysStoppedAnimation<double>(
-                                            1.0,
-                                          )
-                                        : _pulseAnimation,
-                                    child: const Icon(
-                                      Icons.document_scanner_outlined,
-                                      color: AppColors.textPrimary,
-                                      size: 36,
-                                      semanticLabel: 'Document scanner',
-                                    ),
-                                  );
-                                },
+                              ScaleTransition(
+                                scale: _reduceMotion
+                                    ? const AlwaysStoppedAnimation<double>(1.0)
+                                    : _pulseAnimation,
+                                child: const Icon(
+                                  Icons.document_scanner_outlined,
+                                  color: AppColors.textPrimary,
+                                  size: 36,
+                                  semanticLabel: 'Document scanner',
+                                ),
                               ),
                               const SizedBox(width: 12),
                               const Expanded(
