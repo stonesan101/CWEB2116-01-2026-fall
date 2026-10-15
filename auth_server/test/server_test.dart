@@ -14,6 +14,12 @@ void main() {
       'dart',
       ['run', 'bin/server.dart'],
       environment: {'PORT': port},
+      // dart test is normally invoked from the project root
+      // (dart test auth_server/test/server_test.dart), so 'bin/server.dart'
+      // must be resolved relative to auth_server/, not the current working
+      // directory, or the server process fails to start and
+      // `await p.stdout.first` throws "Bad state: No element".
+      workingDirectory: 'auth_server',
     );
     // Wait for server to start and print to stdout.
     await p.stdout.first;
