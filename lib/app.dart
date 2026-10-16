@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'app_routes.dart';
 import 'models/app_preferences.dart';
 import 'models/user_session.dart';
+import 'services/scan_history_repository.dart';
 import 'theme/app_theme.dart';
 import 'screens/auth/auth_service.dart';
 import 'screens/auth/http_auth_service.dart';
@@ -19,13 +20,20 @@ class ObjectScannerApp extends StatelessWidget {
     required String baseUrl,
     this.session = UserSession.mock,
     AppPreferences? preferences,
+    ScanHistoryRepository? historyRepository,
   })  : _auth = HttpAuthService(baseUrl: baseUrl),
-        _preferences = preferences ?? AppPreferences();
+        _preferences = preferences ?? AppPreferences(),
+        _historyOverride = historyRepository;
 
   final AuthService _auth;
 
   /// Saved preferences loaded in main(); in-memory defaults when not given.
   final AppPreferences _preferences;
+
+  /// Past scans; mock data until the history API exists.
+  final ScanHistoryRepository? _historyOverride;
+  late final ScanHistoryRepository _history =
+      _historyOverride ?? MockScanHistoryRepository(authService: _auth);
   final UserSession session;
 
   @override
@@ -38,6 +46,7 @@ class ObjectScannerApp extends StatelessWidget {
         authService: _auth,
         session: session,
         preferences: _preferences,
+        historyRepository: _history,
       ),
       routes: {
         AppRoutes.login: (context) => LoginScreen(
@@ -63,6 +72,7 @@ class ObjectScannerApp extends StatelessWidget {
               authService: _auth,
               session: session,
               preferences: _preferences,
+              historyRepository: _history,
             ),
         AppRoutes.scan: (_) => const ScanScreen(),
         AppRoutes.camera: (_) => const CameraScreen(),
