@@ -76,6 +76,8 @@ void main() {
 
     await tester.tap(find.text('History'));
     await tester.pump();
+    // Let the (mock) history finish loading.
+    await tester.pump(const Duration(seconds: 1));
 
     expect(selectedTab(tester), 1);
     expect(find.byType(HistoryScreen), findsOneWidget);
@@ -115,6 +117,8 @@ void main() {
 
     await tester.tap(find.text('History'));
     await tester.pump();
+    // Let the (mock) history finish loading.
+    await tester.pump(const Duration(seconds: 1));
     expect(selectedTab(tester), 1);
 
     await tester.state<NavigatorState>(find.byType(Navigator)).maybePop();
