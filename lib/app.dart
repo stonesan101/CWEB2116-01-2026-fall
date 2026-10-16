@@ -66,7 +66,16 @@ class ObjectScannerApp extends StatelessWidget {
             ),
         AppRoutes.scan: (_) => const ScanScreen(),
         AppRoutes.camera: (_) => const CameraScreen(),
-        AppRoutes.result: (_) => const ResultScreen(),
+        AppRoutes.result: (context) {
+          final args = ModalRoute.of(context)?.settings.arguments;
+          final resultArgs =
+              args is ResultScreenArgs ? args : const ResultScreenArgs();
+          return ResultScreen(
+            authService: _auth,
+            imageBytes: resultArgs.imageBytes,
+            result: resultArgs.result,
+          );
+        },
       },
     );
   }

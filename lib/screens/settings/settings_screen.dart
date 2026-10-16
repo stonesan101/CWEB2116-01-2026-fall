@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app_routes.dart';
 import '../../models/app_preferences.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/sign_in_required.dart';
 import '../auth/auth_service.dart';
 
 /// Profile, app preferences, app information and sign out.
@@ -117,7 +118,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             // A failed check counts as signed out.
             final signedIn = snapshot.data?.loggedIn ?? false;
             if (!signedIn) {
-              return _SignInRequired(
+              return SignInRequired(
+                message: 'Log in to view your profile and change your settings.',
                 onLogIn: () => Navigator.pushNamed(context, AppRoutes.login),
               );
             }
@@ -185,65 +187,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             );
           },
-        ),
-      ),
-    );
-  }
-}
-
-/// Shown instead of Settings when there is no signed-in session.
-class _SignInRequired extends StatelessWidget {
-  const _SignInRequired({required this.onLogIn});
-
-  final VoidCallback onLogIn;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CircleAvatar(
-              radius: 36,
-              backgroundColor: AppColors.surface,
-              child: Icon(
-                Icons.lock_outline,
-                size: 36,
-                color: AppColors.yellow,
-              ),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              'Sign in required',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                color: AppColors.textPrimary,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Log in to view your profile and change your settings.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: AppColors.textSecondary),
-            ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.yellow,
-                foregroundColor: AppColors.surface,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 32,
-                  vertical: 14,
-                ),
-              ),
-              onPressed: onLogIn,
-              icon: const Icon(Icons.login),
-              label: const Text('Log in'),
-            ),
-          ],
         ),
       ),
     );
