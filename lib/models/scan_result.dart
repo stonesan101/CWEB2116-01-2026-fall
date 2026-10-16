@@ -18,9 +18,10 @@ class ScanResult {
     objectName: 'Pikachu',
     confidence: 0.93,
     category: 'Pokémon Card',
+    // User-facing text: no mention of APIs, servers or other internals.
     description:
         'An Electric-type Pokémon card. Card details such as set, rarity and '
-        'number will appear here once the identify API is connected.',
+        'number will appear here soon.',
   );
 
   final String objectName;
@@ -34,8 +35,12 @@ class ScanResult {
   String get displayName =>
       objectName.trim().isEmpty ? 'Unknown object' : objectName.trim();
 
-  /// Confidence as a whole percentage, clamped to 0-100.
-  int get confidencePercent => (confidence.clamp(0.0, 1.0) * 100).round();
+  /// Confidence as a whole percentage, clamped to 0-100. A missing (NaN)
+  /// value counts as 0% so bad data never looks like a confident result.
+  int get confidencePercent {
+    if (confidence.isNaN) return 0;
+    return (confidence.clamp(0.0, 1.0) * 100).round();
+  }
 
   ConfidenceLevel get confidenceLevel {
     final percent = confidencePercent;

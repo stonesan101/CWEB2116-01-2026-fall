@@ -268,18 +268,26 @@ void main() {
   testWidgets('S2 no internal API information is displayed', (tester) async {
     await openResult(tester, args: ResultScreenArgs(imageBytes: fakePhoto));
 
-    // Walk the whole list so every text on the screen is built.
-    await scrollTo(tester, find.text('Done'));
-    final shown = tester
-        .widgetList<Text>(
-          find.descendant(
-            of: find.byType(ResultScreen),
-            matching: find.byType(Text),
-          ),
-        )
-        .map((t) => t.data ?? '')
-        .join(' ')
-        .toLowerCase();
+    // Collect the text at every scroll position: the list drops cards that
+    // scroll off screen, so reading only at the end would miss some.
+    final seen = <String>{};
+    void collect() => seen.addAll(
+      tester
+          .widgetList<Text>(
+            find.descendant(
+              of: find.byType(ResultScreen),
+              matching: find.byType(Text),
+            ),
+          )
+          .map((t) => t.data ?? ''),
+    );
+    collect();
+    for (final stop in ['Description', 'Was this result correct?', 'Done']) {
+      await scrollTo(tester, find.text(stop));
+      collect();
+    }
+    expect(seen, contains('Description'), reason: 'description was checked');
+    final shown = seen.join(' ').toLowerCase();
 
     for (final secret in [
       'http',
@@ -292,5 +300,35 @@ void main() {
     ]) {
       expect(shown, isNot(contains(secret)), reason: 'leaked "$secret"');
     }
+    // Implementation words such as "API" or "server" (Copilot review on #31).
+    final internalWords = RegExp(r'\b(api|server|endpoint)\b');
+    expect(
+      internalWords.firstMatch(shown)?.group(0),
+      isNull,
+      reason: 'mentions internal implementation details',
+    );
+  });
+
+  testWidgets('N3 non-finite confidence (NaN, infinity) does not crash', (
+    tester,
+  ) async {
+    ScanResult withConfidence(double value) => ScanResult(
+      objectName: 'Pikachu',
+      confidence: value,
+      category: 'Pokémon Card',
+      description: 'A test card.',
+    );
+
+    expect(withConfidence(double.nan).confidencePercent, 0);
+    expect(withConfidence(double.nan).confidenceLevel, ConfidenceLevel.low);
+    expect(withConfidence(double.infinity).confidencePercent, 100);
+    expect(withConfidence(double.negativeInfinity).confidencePercent, 0);
+
+    await openResult(
+      tester,
+      args: ResultScreenArgs(result: withConfidence(double.nan)),
+    );
+    expect(find.text('0%'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
