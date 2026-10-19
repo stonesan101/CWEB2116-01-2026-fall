@@ -125,4 +125,17 @@ void main() {
         http.Response(jsonEncode({'success': true, 'data': {'id': 1}}), 200));
     await expectLater(api.identify(_jpeg), throwsA(isA<IdentifyApiException>()));
   });
+
+  test('maps the response to display-only fields for the Result screen', () {
+    final result = IdentifyResult.fromJson(_okBody).toScanResult();
+    expect(result.displayName, 'pikachu');
+    expect(result.confidencePercent, 87);
+    expect(result.category, 'Pokémon Card');
+    expect(result.description, isNot(contains('identification-1')));
+  });
+
+  test('shows the stub label as an unknown card', () {
+    const stub = IdentifyResult(id: 'x', label: 'unclassified', confidence: 0);
+    expect(stub.toScanResult().displayName, 'Unknown card');
+  });
 }

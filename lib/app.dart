@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'app_routes.dart';
+import 'models/app_preferences.dart';
 import 'models/user_session.dart';
 import 'theme/app_theme.dart';
 import 'screens/auth/auth_service.dart';
@@ -18,9 +19,12 @@ class ObjectScannerApp extends StatelessWidget {
     Key? key,
     required String baseUrl,
     UserSession session = UserSession.mock,
-  }) : this._(key, HttpAuthService(baseUrl: baseUrl), baseUrl, session);
+    AppPreferences? preferences,
+  }) : this._(key, HttpAuthService(baseUrl: baseUrl), baseUrl, session,
+            preferences ?? AppPreferences());
 
-  ObjectScannerApp._(Key? key, this._auth, String baseUrl, this.session)
+  ObjectScannerApp._(
+      Key? key, this._auth, String baseUrl, this.session, this._preferences)
       : _identifyApi = IdentifyApi(
           baseUrl: Uri.parse(baseUrl),
           tokenProvider: _auth.getToken,
@@ -29,6 +33,9 @@ class ObjectScannerApp extends StatelessWidget {
 
   final AuthService _auth;
   final IdentifyApi _identifyApi;
+
+  /// Saved preferences loaded in main(); in-memory defaults when not given.
+  final AppPreferences _preferences;
   final UserSession session;
 
   @override
@@ -37,7 +44,11 @@ class ObjectScannerApp extends StatelessWidget {
       title: 'Poki App',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      home: MainShell(authService: _auth, session: session),
+      home: MainShell(
+        authService: _auth,
+        session: session,
+        preferences: _preferences,
+      ),
       routes: {
         AppRoutes.login: (context) => LoginScreen(
               authService: _auth,
@@ -58,11 +69,23 @@ class ObjectScannerApp extends StatelessWidget {
               },
               onLoginTap: () => Navigator.of(context).pop(),
             ),
-        AppRoutes.home: (context) =>
-            MainShell(authService: _auth, session: session),
+        AppRoutes.home: (context) => MainShell(
+              authService: _auth,
+              session: session,
+              preferences: _preferences,
+            ),
         AppRoutes.scan: (_) => ScanScreen(identifyApi: _identifyApi),
         AppRoutes.camera: (_) => const CameraScreen(),
-        AppRoutes.result: (_) => const ResultScreen(),
+        AppRoutes.result: (context) {
+          final args = ModalRoute.of(context)?.settings.arguments;
+          final resultArgs =
+              args is ResultScreenArgs ? args : const ResultScreenArgs();
+          return ResultScreen(
+            authService: _auth,
+            imageBytes: resultArgs.imageBytes,
+            result: resultArgs.result,
+          );
+        },
       },
     );
   }

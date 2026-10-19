@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
+import '../models/scan_result.dart';
+
 /// What `POST /api/identify` decided about an uploaded image.
 class IdentifyResult {
   const IdentifyResult({
@@ -33,6 +35,16 @@ class IdentifyResult {
       confidence: (result['confidence'] as num).toDouble(),
     );
   }
+
+  /// The display-only fields for the Result screen. The server's [id] stays
+  /// in the API layer.
+  ScanResult toScanResult() => ScanResult(
+        objectName: label == 'unclassified' ? 'Unknown card' : label,
+        confidence: confidence,
+        category: 'Pokémon Card',
+        description: 'Card details such as set, rarity and number will '
+            'appear here soon.',
+      );
 }
 
 class IdentifyApiException implements Exception {
