@@ -2,7 +2,8 @@
 
 The Scan screen uploads the captured card photo to the Dart API
 (`auth_server`), which checks the JWT, validates the image and returns a
-structured identification result. The Home screen shows the result.
+structured identification result. The app then opens the Identification
+Result screen (Story #9) with the photo and the result.
 
 ## Run it
 
@@ -28,7 +29,13 @@ structured identification result. The Home screen shows the result.
    ```
 
 3. Register or log in, tap **Start Scanning**, take a photo and tap
-   **Find Card**. Home shows `Identified: <label> (<confidence>%)`.
+   **Find Card**. The Result screen opens with your photo and the server's
+   answer. Until the ML model is served, the server returns `unclassified`,
+   which the app shows as **Unknown card, 0%**.
+
+`IdentifyResult.toScanResult()` copies only the display fields (name and
+confidence) into the Result screen's `ScanResult`; the server's id stays in
+the API layer.
 
 ## API contract
 
@@ -53,6 +60,7 @@ flutter test test/ auth_server/test/identify_test.dart
 ```
 
 - `test/identify_api_test.dart`: the app's upload client (multipart and
-  token, client-side checks, error handling, response parsing).
+  token, client-side checks, error handling, response parsing, mapping to
+  the Result screen).
 - `auth_server/test/identify_test.dart`: the endpoint (auth, format, size,
   path traversal and the response shape).
