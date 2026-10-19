@@ -12,12 +12,16 @@ class SettingsScreen extends StatefulWidget {
     super.key,
     required this.authService,
     required this.preferences,
+    this.onSignedOut,
   });
 
   final AuthService authService;
 
   /// Shared app-wide so switch values survive leaving this tab.
   final AppPreferences preferences;
+
+  /// Called after signing out, before Login opens (clears cached history).
+  final VoidCallback? onSignedOut;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -76,6 +80,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (confirmed != true) return;
 
     await widget.authService.signOut();
+    widget.onSignedOut?.call();
     if (!mounted) return;
     Navigator.of(context)
         .pushNamedAndRemoveUntil(AppRoutes.login, (route) => false);

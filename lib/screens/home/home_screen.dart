@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../auth/auth_service.dart';
-import '../scan/result_screen.dart';
-import '../scan/scan_screen.dart';
+import '../scan/scan_flow.dart';
 
 import '../../app_routes.dart';
 import '../../models/app_preferences.dart';
@@ -148,25 +147,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     super.dispose();
   }
 
-  /// Opens the scanner, then the result for the identified card. Scan Again
-  /// on the result screen goes straight back to the scanner.
-  Future<void> _startScanning() async {
-    while (true) {
-      if (!mounted) return;
-      final card = await Navigator.pushNamed(context, AppRoutes.scan);
-      if (!mounted || card is! IdentifiedCard) return;
-
-      final scanAgain = await Navigator.pushNamed(
-        context,
-        AppRoutes.result,
-        arguments: ResultScreenArgs(
-          imageBytes: card.bytes,
-          result: card.result,
-        ),
-      );
-      if (scanAgain != true) return;
-    }
-  }
+  Future<void> _startScanning() => startScanFlow(context);
 
   /// Fades and slides a dashboard section in, [index] steps after the first.
   Widget _entrance(int index, Widget child) {
