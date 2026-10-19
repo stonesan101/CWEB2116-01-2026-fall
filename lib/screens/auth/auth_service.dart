@@ -4,6 +4,9 @@ abstract class AuthService {
   Future<void> signOut();
   Future<bool> isLoggedIn();
   Future<String?> getDisplayName();
+
+  /// The JWT to send to protected API routes, or null when signed out.
+  Future<String?> getToken();
 }
 
 class FakeAuthService implements AuthService {
@@ -63,4 +66,7 @@ class FakeAuthService implements AuthService {
     if (_currentUser == null) return null;
     return _names[_currentUser];
   }
+
+  @override
+  Future<String?> getToken() async => null;
 }

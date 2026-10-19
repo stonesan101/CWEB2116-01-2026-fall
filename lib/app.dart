@@ -12,17 +12,27 @@ import 'screens/scan/camera_screen.dart';
 import 'screens/scan/result_screen.dart';
 import 'screens/scan/scan_screen.dart';
 import 'screens/auth/register_screen.dart';
+import 'services/identify_api.dart';
 
 class ObjectScannerApp extends StatelessWidget {
   ObjectScannerApp({
-    super.key,
+    Key? key,
     required String baseUrl,
-    this.session = UserSession.mock,
+    UserSession session = UserSession.mock,
     AppPreferences? preferences,
-  })  : _auth = HttpAuthService(baseUrl: baseUrl),
-        _preferences = preferences ?? AppPreferences();
+  }) : this._(key, HttpAuthService(baseUrl: baseUrl), baseUrl, session,
+            preferences ?? AppPreferences());
+
+  ObjectScannerApp._(
+      Key? key, this._auth, String baseUrl, this.session, this._preferences)
+      : _identifyApi = IdentifyApi(
+          baseUrl: Uri.parse(baseUrl),
+          tokenProvider: _auth.getToken,
+        ),
+        super(key: key);
 
   final AuthService _auth;
+  final IdentifyApi _identifyApi;
 
   /// Saved preferences loaded in main(); in-memory defaults when not given.
   final AppPreferences _preferences;
@@ -64,7 +74,7 @@ class ObjectScannerApp extends StatelessWidget {
               session: session,
               preferences: _preferences,
             ),
-        AppRoutes.scan: (_) => const ScanScreen(),
+        AppRoutes.scan: (_) => ScanScreen(identifyApi: _identifyApi),
         AppRoutes.camera: (_) => const CameraScreen(),
         AppRoutes.result: (context) {
           final args = ModalRoute.of(context)?.settings.arguments;
