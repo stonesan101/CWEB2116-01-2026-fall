@@ -35,7 +35,7 @@ class CapturedCard {
 class CameraCapturePage extends StatefulWidget {
   const CameraCapturePage({super.key, this.onSubmit});
 
-  final void Function(CapturedCard card)? onSubmit;
+  final Future<void> Function(CapturedCard card)? onSubmit;
 
   @override
   State<CameraCapturePage> createState() => _CameraCapturePageState();
@@ -295,7 +295,7 @@ class _CameraCapturePageState extends State<CameraCapturePage>
     setState(() => _isSubmitting = true);
 
     try {
-      widget.onSubmit?.call(CapturedCard(bytes: bytes, file: file));
+      await widget.onSubmit?.call(CapturedCard(bytes: bytes, file: file));
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }

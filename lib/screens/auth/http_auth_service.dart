@@ -85,6 +85,7 @@ class HttpAuthService implements AuthService {
     await _storage.delete(key: _nameKey);
   }
 
+  @override
   Future<String?> getToken() async {
     try {
       return await _storage.read(key: _tokenKey);

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import 'app_routes.dart';
+import 'models/app_preferences.dart';
 import 'models/user_session.dart';
+import 'services/scan_history_repository.dart';
 import 'theme/app_theme.dart';
 import 'screens/auth/auth_service.dart';
 import 'screens/auth/http_auth_service.dart';
@@ -11,15 +13,36 @@ import 'screens/scan/camera_screen.dart';
 import 'screens/scan/result_screen.dart';
 import 'screens/scan/scan_screen.dart';
 import 'screens/auth/register_screen.dart';
+import 'services/identify_api.dart';
 
 class ObjectScannerApp extends StatelessWidget {
   ObjectScannerApp({
-    super.key,
+    Key? key,
     required String baseUrl,
-    this.session = UserSession.mock,
-  }) : _auth = HttpAuthService(baseUrl: baseUrl);
+    UserSession session = UserSession.mock,
+    AppPreferences? preferences,
+    ScanHistoryRepository? historyRepository,
+  }) : this._(key, HttpAuthService(baseUrl: baseUrl), baseUrl, session,
+            preferences ?? AppPreferences(), historyRepository);
+
+  ObjectScannerApp._(Key? key, this._auth, String baseUrl, this.session,
+      this._preferences, this._historyOverride)
+      : _identifyApi = IdentifyApi(
+          baseUrl: Uri.parse(baseUrl),
+          tokenProvider: _auth.getToken,
+        ),
+        super(key: key);
 
   final AuthService _auth;
+  final IdentifyApi _identifyApi;
+
+  /// Saved preferences loaded in main(); in-memory defaults when not given.
+  final AppPreferences _preferences;
+
+  /// Past scans; mock data until the history API exists.
+  final ScanHistoryRepository? _historyOverride;
+  late final ScanHistoryRepository _history =
+      _historyOverride ?? MockScanHistoryRepository(authService: _auth);
   final UserSession session;
 
   @override
@@ -28,7 +51,12 @@ class ObjectScannerApp extends StatelessWidget {
       title: 'Poki App',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      home: MainShell(authService: _auth, session: session),
+      home: MainShell(
+        authService: _auth,
+        session: session,
+        preferences: _preferences,
+        historyRepository: _history,
+      ),
       routes: {
         AppRoutes.login: (context) => LoginScreen(
               authService: _auth,
@@ -49,11 +77,24 @@ class ObjectScannerApp extends StatelessWidget {
               },
               onLoginTap: () => Navigator.of(context).pop(),
             ),
-        AppRoutes.home: (context) =>
-            MainShell(authService: _auth, session: session),
-        AppRoutes.scan: (_) => const ScanScreen(),
+        AppRoutes.home: (context) => MainShell(
+              authService: _auth,
+              session: session,
+              preferences: _preferences,
+              historyRepository: _history,
+            ),
+        AppRoutes.scan: (_) => ScanScreen(identifyApi: _identifyApi),
         AppRoutes.camera: (_) => const CameraScreen(),
-        AppRoutes.result: (_) => const ResultScreen(),
+        AppRoutes.result: (context) {
+          final args = ModalRoute.of(context)?.settings.arguments;
+          final resultArgs =
+              args is ResultScreenArgs ? args : const ResultScreenArgs();
+          return ResultScreen(
+            authService: _auth,
+            imageBytes: resultArgs.imageBytes,
+            result: resultArgs.result,
+          );
+        },
       },
     );
   }

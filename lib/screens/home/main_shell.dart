@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../models/app_preferences.dart';
 import '../../models/user_session.dart';
+import '../../services/scan_history_repository.dart';
 import '../../theme/app_theme.dart';
 import '../auth/auth_service.dart';
 import '../history/history_screen.dart';
@@ -12,10 +14,14 @@ class MainShell extends StatefulWidget {
     super.key,
     required this.authService,
     required this.session,
+    required this.preferences,
+    required this.historyRepository,
   });
 
   final AuthService authService;
   final UserSession session;
+  final AppPreferences preferences;
+  final ScanHistoryRepository historyRepository;
 
   @override
   State<MainShell> createState() => _MainShellState();
@@ -35,10 +41,18 @@ class _MainShellState extends State<MainShell> {
       HomeScreen(
         authService: widget.authService,
         session: widget.session,
+        preferences: widget.preferences,
         onOpenSettings: () => _selectTab(_settingsIndex),
       ),
-      const HistoryScreen(),
-      SettingsScreen(authService: widget.authService),
+      HistoryScreen(
+        authService: widget.authService,
+        repository: widget.historyRepository,
+      ),
+      SettingsScreen(
+        authService: widget.authService,
+        preferences: widget.preferences,
+        onSignedOut: widget.historyRepository.clear,
+      ),
     ];
 
     // Back from History or Settings returns to Home instead of closing the app.
