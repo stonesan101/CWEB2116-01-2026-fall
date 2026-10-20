@@ -1,0 +1,6 @@
+# The API connects as app_api (least privilege)
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_NAME=app_db
+DB_USER=app_api
+DB_PASSWORD="password"
