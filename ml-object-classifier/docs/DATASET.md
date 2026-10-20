@@ -81,4 +81,4 @@ python tools\check_splits.py --root C:\ml-data\poki-cards-v1
 
 ## Where the dataset is stored
 - Local: `C:\ml-data\poki-cards-v1` (outside OneDrive and Git)
-- Shared zip: TODO (instructor-approved storage)
+- Shared zip: `poki-cards-v1.zip` uploaded to the team's Microsoft Teams group channel, as instructed by Amalan (instructor). Never stored in Git.
