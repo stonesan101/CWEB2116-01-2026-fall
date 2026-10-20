@@ -81,7 +81,7 @@ Future<Response> _loginHandler(Request req) async {
 
   final storedPassword = await _userStore.getPasswordHash(email);
 
-  if (storedPassword == null || !BCrypt.checkpw(password, storedPassword)) 
+  if (storedPassword == null || !BCrypt.checkpw(password, storedPassword))
   {
     return Response.unauthorized(jsonEncode({'error': 'Invalid credentials'}));
   }
@@ -203,5 +203,9 @@ void main(List<String> args) async {
     .toSet();
     _userStore = InMemoryUserStore(admins: adminEmails);
 
-  await serve(handler, ip, port);
+  final server = await serve(handler, ip, port);
+  // server_test.dart's setUp() waits on the first stdout line to know the
+  // server is ready to accept requests (await p.stdout.first) — without
+  // this print, that future never resolves and the test hangs/times out.
+  print('Server listening on port ${server.port}');
 }
