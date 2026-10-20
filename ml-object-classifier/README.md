@@ -12,8 +12,18 @@ pip install -r requirements.txt
 ```
 data/train/<class_name>/*.jpg
 data/val/<class_name>/*.jpg      # same class folders as train
+data/test/<class_name>/*.jpg     # used once, for the final evaluation of a trained model
+manifest.csv                     # file, class, split, sha256 (written by split_dataset.py)
 ```
-Data stays in approved storage and is git-ignored. Set `dataset_version` in `config/training.yaml`.
+Data stays in approved storage (e.g. `C:\ml-data\poki-cards-v1`) and is git-ignored. Set `dataset_version` in `config/training.yaml`.
+
+Build a dataset (Story #17), all commands from this folder:
+```
+python tools\clean_images.py --source C:\ml-data\raw --dest C:\ml-data\clean --report C:\ml-data\clean_report.csv
+python split_dataset.py --source C:\ml-data\clean --dest C:\ml-data\poki-cards-v1 --val-ratio 0.15 --test-ratio 0.15 --seed 42
+python tools\check_splits.py --root C:\ml-data\poki-cards-v1
+```
+See `docs/DATASET.md` for the dataset card (classes, counts, sources, cleaning rules, privacy, hashes).
 
 ## Run
 Windows one-liner: `.\setup.ps1 -Train` (creates venv, installs deps, trains).
