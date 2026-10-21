@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
+import 'spinning_poke_ball.dart';
 
 /// Color set for the top half of [PokemonAuthBackground].
 ///
@@ -29,8 +30,9 @@ class PokemonAuthPalette {
 /// Poké Ball styled page for the auth screens, drawn entirely in code.
 ///
 /// The top is a colored gradient with a faint Poké Ball watermark, then the
-/// black band and center button, then a light lower half that holds
-/// [child] inside a trading card style panel. Everything scrolls together
+/// black band with the app's spinning Poké Ball (the same one as on Home)
+/// in the middle, then a light lower half that holds [child] inside a
+/// trading card style panel. Everything scrolls together
 /// so the form stays reachable with the keyboard open.
 class PokemonAuthBackground extends StatelessWidget {
   const PokemonAuthBackground({
@@ -49,7 +51,7 @@ class PokemonAuthBackground extends StatelessWidget {
   final Widget child;
 
   static const lowerColor = Color(0xFFF4F5FB);
-  static const _buttonRadius = 30.0;
+  static const _ballRadius = 46.0;
 
   @override
   Widget build(BuildContext context) {
@@ -69,43 +71,81 @@ class PokemonAuthBackground extends StatelessWidget {
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               child: ConstrainedBox(
                 constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                child: CustomPaint(
-                  painter: _PokeBallPainter(
-                    palette: palette,
-                    bandCenter: headerHeight,
-                    buttonRadius: _buttonRadius,
-                  ),
-                  child: Column(
-                    children: [
-                      SizedBox(
-                        height: headerHeight,
-                        child: Padding(
-                          padding: EdgeInsets.only(top: media.padding.top),
-                          child: _Header(subtitle: subtitle),
-                        ),
+                child: Stack(
+                  fit: StackFit.passthrough,
+                  children: [
+                    CustomPaint(
+                      painter: _PokeBallPainter(
+                        palette: palette,
+                        bandCenter: headerHeight,
                       ),
-                      const SizedBox(height: _buttonRadius + 20),
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          20,
-                          0,
-                          20,
-                          24 + media.padding.bottom,
-                        ),
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 420),
-                            child: _TradingCard(child: child),
+                      child: Column(
+                        children: [
+                          SizedBox(
+                            height: headerHeight,
+                            child: Padding(
+                              padding: EdgeInsets.only(top: media.padding.top),
+                              child: _Header(subtitle: subtitle),
+                            ),
                           ),
-                        ),
+                          const SizedBox(height: _ballRadius + 20),
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              20,
+                              0,
+                              20,
+                              24 + media.padding.bottom,
+                            ),
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 420,
+                                ),
+                                child: _TradingCard(child: child),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                    Positioned(
+                      top: headerHeight - _ballRadius,
+                      left: 0,
+                      right: 0,
+                      child: const Center(child: _BandBall()),
+                    ),
+                  ],
                 ),
               ),
             );
           },
         ),
+      ),
+    );
+  }
+}
+
+/// The spinning Poké Ball sitting on the band, with a soft shadow so it
+/// looks like it is resting on the page.
+class _BandBall extends StatelessWidget {
+  const _BandBall();
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x55000000),
+            blurRadius: 10,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: SpinningPokeBall(
+        size: PokemonAuthBackground._ballRadius * 2,
+        period: const Duration(seconds: 12),
       ),
     );
   }
@@ -121,7 +161,12 @@ class _Header extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 0, 24, 28),
+      padding: const EdgeInsets.fromLTRB(
+        24,
+        0,
+        24,
+        PokemonAuthBackground._ballRadius + 8,
+      ),
       // The header height is fixed to line up with the band, so shrink the
       // text instead of overflowing on small screens or with large fonts.
       child: FittedBox(
@@ -256,18 +301,13 @@ class _TradingCard extends StatelessWidget {
   }
 }
 
-/// Paints the colored top, the black band with its center button, and a
-/// faint Poké Ball watermark in the top corner.
+/// Paints the colored top, the black band, and faint Poké Ball watermarks.
+/// The spinning ball on the band is a widget on top of this.
 class _PokeBallPainter extends CustomPainter {
-  const _PokeBallPainter({
-    required this.palette,
-    required this.bandCenter,
-    required this.buttonRadius,
-  });
+  const _PokeBallPainter({required this.palette, required this.bandCenter});
 
   final PokemonAuthPalette palette;
   final double bandCenter;
-  final double buttonRadius;
 
   static const _bandHeight = 14.0;
   static const _black = Color(0xFF1B1B1F);
@@ -318,26 +358,6 @@ class _PokeBallPainter extends CustomPainter {
       ),
       Paint()..color = _black,
     );
-
-    // Center button: black ring, white face, small inner ring.
-    final center = Offset(size.width / 2, bandCenter);
-    canvas.drawCircle(
-      center.translate(0, 3),
-      buttonRadius,
-      Paint()
-        ..color = const Color(0x40000000)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
-    );
-    canvas.drawCircle(center, buttonRadius, Paint()..color = _black);
-    canvas.drawCircle(center, buttonRadius - 7, Paint()..color = Colors.white);
-    canvas.drawCircle(
-      center,
-      buttonRadius * 0.42,
-      Paint()
-        ..color = const Color(0xFFDADDE8)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3,
-    );
   }
 
   void _drawPokeBallOutline(
@@ -376,7 +396,5 @@ class _PokeBallPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PokeBallPainter oldDelegate) =>
-      oldDelegate.palette != palette ||
-      oldDelegate.bandCenter != bandCenter ||
-      oldDelegate.buttonRadius != buttonRadius;
+      oldDelegate.palette != palette || oldDelegate.bandCenter != bandCenter;
 }

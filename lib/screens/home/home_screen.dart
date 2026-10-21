@@ -7,6 +7,7 @@ import '../../app_routes.dart';
 import '../../models/app_preferences.dart';
 import '../../models/user_session.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/spinning_poke_ball.dart';
 
 /// Dashboard: user status, the main scan action and recent scans.
 /// History and Settings live in the bottom navigation bar. Runs entirely on
@@ -37,9 +38,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   /// Drives the one-time staggered fade/slide-in of the dashboard sections.
   late final AnimationController _introController;
-
-  /// Slowly rotates the Poké Ball watermark in the hero card.
-  late final AnimationController _spinController;
 
   /// Whether the user is really authenticated, checked once per time this
   /// screen is built fresh (e.g. after login or sign-out navigates here).
@@ -78,11 +76,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       vsync: this,
       duration: const Duration(milliseconds: 700),
     );
-
-    _spinController = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 30),
-    );
   }
 
   Future<({bool loggedIn, String? name})> _loadAuthState() async {
@@ -103,9 +96,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         _signOutMessageShown = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Signed out')),
-          );
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('Signed out')));
         });
       }
     }
@@ -127,14 +119,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   void _applyMotion() {
     if (_reduceMotion) {
       _introController.value = 1;
-      _spinController.stop();
       _animationController.stop();
     } else {
       if (_introController.value == 0) _introController.forward();
       if (!_animationController.isAnimating) {
         _animationController.repeat(reverse: true);
       }
-      if (!_spinController.isAnimating) _spinController.repeat();
     }
   }
 
@@ -143,7 +133,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     widget.preferences.removeListener(_onPreferencesChanged);
     _animationController.dispose();
     _introController.dispose();
-    _spinController.dispose();
     super.dispose();
   }
 
@@ -261,15 +250,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     Positioned(
                       right: -60,
                       bottom: -60,
-                      child: RotationTransition(
-                        turns: _spinController,
-                        child: Image.asset(
-                          'assets/images/poke_ball.png',
-                          width: 180,
-                          height: 180,
-                          opacity: const AlwaysStoppedAnimation(0.7),
-                          excludeFromSemantics: true,
-                        ),
+                      child: SpinningPokeBall(
+                        size: 180,
+                        opacity: 0.7,
+                        animate: !_reduceMotion,
                       ),
                     ),
                     Padding(
