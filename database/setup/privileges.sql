@@ -5,6 +5,7 @@
 GRANT SELECT, INSERT, UPDATE ON app_db.objects TO 'app_admin'@'%';
 GRANT SELECT, INSERT, UPDATE ON app_db.model_versions TO 'app_admin'@'%';
 GRANT SELECT, UPDATE (review_status, reviewed_by, reviewed_at) ON app_db.feedback TO 'app_admin'@'%';
+GRANT SELECT ON app_db.scan_history TO 'app_admin'@'%';
 
 GRANT SELECT ON app_db.objects TO 'app_api'@'%';
 GRANT SELECT ON app_db.model_versions TO 'app_api'@'%';
