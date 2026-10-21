@@ -21,11 +21,13 @@ Result screen (Story #9) with the photo and the result.
    flutter run
    ```
 
-   On a real Android phone, forward the port first and point the app at it:
+   On Android (a real phone or the emulator), forward the port first so the
+   app's `localhost:8080` reaches the server on your computer. Run it again
+   whenever the phone is re-plugged:
 
    ```bash
    adb reverse tcp:8080 tcp:8080
-   flutter run --dart-define=API_BASE_URL=http://localhost:8080
+   flutter run
    ```
 
 3. Register or log in, tap **Start Scanning**, take a photo and tap
