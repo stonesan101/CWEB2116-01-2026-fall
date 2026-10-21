@@ -140,7 +140,8 @@ class PokemonAuthBackground extends StatelessWidget {
   }
 }
 
-/// A Pokémon's official artwork from PokéAPI, standing on the band.
+/// A Pokémon's official artwork from PokéAPI, standing on the band and
+/// facing the middle of the page.
 ///
 /// Fades in once loaded. If the image can't load (offline, or in widget
 /// tests) the space just stays empty.
@@ -152,24 +153,28 @@ class _PokemonArt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Image.network(
-      'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/'
-      'pokemon/other/official-artwork/$id.png',
-      width: size,
-      height: size,
-      fit: BoxFit.contain,
-      alignment: Alignment.bottomCenter,
-      excludeFromSemantics: true,
-      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-        if (wasSynchronouslyLoaded) return child;
-        return AnimatedOpacity(
-          opacity: frame == null ? 0 : 1,
-          duration: const Duration(milliseconds: 400),
-          child: child,
-        );
-      },
-      errorBuilder: (context, error, stackTrace) =>
-          SizedBox(width: size, height: size),
+    // Mirrored so the Pokémon faces the Poké Ball in the middle.
+    return Transform.flip(
+      flipX: true,
+      child: Image.network(
+        'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/'
+        'pokemon/other/official-artwork/$id.png',
+        width: size,
+        height: size,
+        fit: BoxFit.contain,
+        alignment: Alignment.bottomCenter,
+        excludeFromSemantics: true,
+        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          if (wasSynchronouslyLoaded) return child;
+          return AnimatedOpacity(
+            opacity: frame == null ? 0 : 1,
+            duration: const Duration(milliseconds: 400),
+            child: child,
+          );
+        },
+        errorBuilder: (context, error, stackTrace) =>
+            SizedBox(width: size, height: size),
+      ),
     );
   }
 }
