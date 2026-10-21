@@ -84,6 +84,8 @@ class _LoginScreenState extends State<LoginScreen> {
     return PokemonAuthBackground(
       palette: PokemonAuthPalette.red,
       subtitle: 'Welcome back, Trainer!',
+      // Charmander, a popular Fire type, to match the red theme.
+      pokemonId: 4,
       child: Form(
         key: _formKey,
         child: Column(

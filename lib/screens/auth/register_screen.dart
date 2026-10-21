@@ -122,6 +122,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
     return PokemonAuthBackground(
       palette: PokemonAuthPalette.blue,
       subtitle: 'Start your Trainer journey',
+      // Squirtle, a popular Water type, to match the blue theme.
+      pokemonId: 7,
       child: Form(
         key: _formKey,
         child: Column(

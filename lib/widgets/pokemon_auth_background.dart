@@ -40,6 +40,7 @@ class PokemonAuthBackground extends StatelessWidget {
     required this.palette,
     required this.subtitle,
     required this.child,
+    this.pokemonId,
   });
 
   final PokemonAuthPalette palette;
@@ -50,8 +51,13 @@ class PokemonAuthBackground extends StatelessWidget {
   /// The form shown inside the card.
   final Widget child;
 
+  /// National Pokédex number of the Pokémon standing on the band, loaded
+  /// from PokéAPI's official artwork. Nothing is shown when null or offline.
+  final int? pokemonId;
+
   static const lowerColor = Color(0xFFF4F5FB);
   static const _ballRadius = 46.0;
+  static const _pokemonSize = 104.0;
 
   @override
   Widget build(BuildContext context) {
@@ -108,6 +114,15 @@ class PokemonAuthBackground extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (pokemonId != null)
+                      Positioned(
+                        top:
+                            headerHeight -
+                            _PokeBallPainter.bandHeight / 2 -
+                            _pokemonSize,
+                        left: 8,
+                        child: _PokemonArt(id: pokemonId!, size: _pokemonSize),
+                      ),
                     Positioned(
                       top: headerHeight - _ballRadius,
                       left: 0,
@@ -121,6 +136,40 @@ class PokemonAuthBackground extends StatelessWidget {
           },
         ),
       ),
+    );
+  }
+}
+
+/// A Pokémon's official artwork from PokéAPI, standing on the band.
+///
+/// Fades in once loaded. If the image can't load (offline, or in widget
+/// tests) the space just stays empty.
+class _PokemonArt extends StatelessWidget {
+  const _PokemonArt({required this.id, required this.size});
+
+  final int id;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Image.network(
+      'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/'
+      'pokemon/other/official-artwork/$id.png',
+      width: size,
+      height: size,
+      fit: BoxFit.contain,
+      alignment: Alignment.bottomCenter,
+      excludeFromSemantics: true,
+      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+        if (wasSynchronouslyLoaded) return child;
+        return AnimatedOpacity(
+          opacity: frame == null ? 0 : 1,
+          duration: const Duration(milliseconds: 400),
+          child: child,
+        );
+      },
+      errorBuilder: (context, error, stackTrace) =>
+          SizedBox(width: size, height: size),
     );
   }
 }
@@ -309,7 +358,7 @@ class _PokeBallPainter extends CustomPainter {
   final PokemonAuthPalette palette;
   final double bandCenter;
 
-  static const _bandHeight = 14.0;
+  static const bandHeight = 14.0;
   static const _black = Color(0xFF1B1B1F);
 
   @override
@@ -354,7 +403,7 @@ class _PokeBallPainter extends CustomPainter {
       Rect.fromCenter(
         center: Offset(size.width / 2, bandCenter),
         width: size.width,
-        height: _bandHeight,
+        height: bandHeight,
       ),
       Paint()..color = _black,
     );
@@ -367,11 +416,19 @@ class _PokeBallPainter extends CustomPainter {
     Color color,
   ) {
     final stroke = radius * 0.09;
+    final buttonRadius = radius * 0.3;
+
+    // Draw the parts opaque in one layer and apply the transparency once,
+    // so the spots where the band meets the rings don't show as darker
+    // overlaps.
+    canvas.saveLayer(
+      Rect.fromCircle(center: center, radius: radius + stroke),
+      Paint()..color = Color.fromRGBO(0, 0, 0, color.a),
+    );
     final paint = Paint()
-      ..color = color
+      ..color = color.withValues(alpha: 1)
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke;
-    final buttonRadius = radius * 0.3;
 
     canvas.drawCircle(center, radius, paint);
     canvas.drawCircle(center, buttonRadius, paint);
@@ -392,6 +449,7 @@ class _PokeBallPainter extends CustomPainter {
       center.translate(radius, 0),
       paint,
     );
+    canvas.restore();
   }
 
   @override
