@@ -10,3 +10,4 @@ Pokémon Card Scanner App
 
 - [Story14_Retest_Results.docx](https://github.com/user-attachments/files/33781579/Story14_Retest_Results.docx)
 - [HW01_Story14_Testing.docx](https://github.com/user-attachments/files/33781591/HW01_Lee_Amy_Story14_Testing.docx)
+- [HW01_Lee_Amy_Story14_Report.docx](https://github.com/user-attachments/files/33781625/HW01_Lee_Amy_Story14_Report.docx)
