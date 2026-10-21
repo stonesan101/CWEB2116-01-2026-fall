@@ -54,6 +54,7 @@ It has to be in that order because MySQL doesn't let you create these table gran
 | --------------- | --------------- | --------------- |
 | objects and model_versions | SELECT, INSERT, UPDATE | |
 | feedback | SELECT, UPDATE(review_status, reviewed_by, reviewed_at) | |
+| scan_history | SELECT | See the scan, prediction and confidence behind a correction |
 
 Neither app_api nor app_admin has DDL rights. The `../database/setup/tests/test-modify-privileges.sql` checks the privileges for app_api.
 
