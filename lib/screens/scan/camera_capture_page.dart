@@ -1,20 +1,21 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:permission_handler/permission_handler.dart';
 
+import '../../theme/app_theme.dart';
+import '../../widgets/poke_ball_shutter_button.dart';
+import '../../widgets/pokemon_auth_background.dart';
+import '../../widgets/spinning_poke_ball.dart';
+
 /// Standard Pokémon / trading card aspect ratio (63mm x 88mm).
 const double kCardAspectRatio = 63 / 88;
-
-/// Dunwoody school colors.
-const Color kDunwoodyRed = Color(0xFFC8102E);
-const Color kDunwoodyBlack = Color(0xFF000000);
 
 /// The result handed to [CameraCapturePage.onSubmit].
 ///
@@ -29,9 +30,11 @@ class CapturedCard {
 
 /// A full-bleed card-scanning screen.
 ///
-/// Shows a live camera feed behind a dark scrim with a card-shaped cutout,
-/// so the user can line a Pokémon card up inside the frame before capturing.
-/// After capture the shot is previewed with Retake / Use This Card.
+/// Shows the live camera feed through a card-shaped window in the app's
+/// Poké Ball background, so the user can line a Pokémon card up inside the
+/// gold frame before capturing with the Poké Ball shutter button. After
+/// capture the shot is previewed in a gold card frame with Retake / Find
+/// Card.
 class CameraCapturePage extends StatefulWidget {
   const CameraCapturePage({super.key, this.onSubmit});
 
@@ -320,42 +323,145 @@ class _CameraCapturePageState extends State<CameraCapturePage>
   // UI
   // ---------------------------------------------------------------------
 
+  /// Height of the top row with the close button and the screen title.
+  static const double _headerHeight = 64;
+
+  /// Height of the Retake / Find Card row, padding included.
+  static const double _previewButtonsHeight = 84;
+
+  static const Color _navy = Color(0xFF003A70);
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: kDunwoodyBlack,
-      body: SafeArea(
-        child: Stack(
-          children: [
-            Positioned.fill(child: _buildBody()),
-            // Every stage (permission denied, errors, live camera, preview)
-            // gets a visible way back, not just the system back gesture.
-            if (Navigator.of(context).canPop())
-              Positioned(
-                top: 8,
-                left: 8,
-                child: IconButton(
-                  tooltip: 'Close',
-                  onPressed: () => Navigator.of(context).maybePop(),
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.black54,
-                    foregroundColor: Colors.white,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: PokeBallBackgroundPainter.lowerColor,
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            final padding = MediaQuery.paddingOf(context);
+            // The size the SafeArea below gives the camera, so the window
+            // lines up exactly with the area that gets cropped.
+            final safeSize = Size(
+              constraints.maxWidth - padding.horizontal,
+              constraints.maxHeight - padding.vertical,
+            );
+            final controller = _controller;
+            final showFeed = _stage == _Stage.liveCamera &&
+                controller != null &&
+                controller.value.isInitialized;
+            final frame = _captureFrameRect(safeSize)
+                .shift(Offset(padding.left, padding.top));
+            final bandCenter = switch (_stage) {
+              _Stage.liveCamera => frame.center.dy,
+              _Stage.previewingImage => padding.top +
+                  _headerHeight +
+                  (safeSize.height - _headerHeight - _previewButtonsHeight) /
+                      2,
+              _ => padding.top + safeSize.height * 0.42,
+            };
+
+            return Stack(
+              children: [
+                if (showFeed)
+                  Positioned.fill(
+                    child: SafeArea(child: _buildCameraFeed(controller)),
                   ),
-                  icon: const Icon(Icons.close),
+                // Poké Ball background everywhere except the card window.
+                Positioned.fill(
+                  child: CustomPaint(
+                    painter: PokeBallBackgroundPainter(
+                      palette: PokemonAuthPalette.red,
+                      bandCenter: bandCenter,
+                      window: showFeed
+                          ? RRect.fromRectAndRadius(
+                              frame,
+                              const Radius.circular(_ScanFramePainter.radius),
+                            )
+                          : null,
+                    ),
+                  ),
                 ),
-              ),
-          ],
+                if (showFeed)
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: _ScanFramePainter(cardRect: frame),
+                    ),
+                  ),
+                Positioned.fill(
+                  child: SafeArea(
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: _buildBody(bandCenter - padding.top),
+                        ),
+                        Positioned(
+                          top: 8,
+                          left: 8,
+                          right: 8,
+                          child: _buildTopBar(context),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _buildBody() {
+  Widget _buildTopBar(BuildContext context) {
+    return Row(
+      children: [
+        // Every stage (permission denied, errors, live camera, preview)
+        // gets a visible way back, not just the system back gesture.
+        if (Navigator.of(context).canPop())
+          IconButton(
+            tooltip: 'Close',
+            onPressed: () => Navigator.of(context).maybePop(),
+            style: IconButton.styleFrom(
+              backgroundColor: Colors.white24,
+              foregroundColor: Colors.white,
+            ),
+            icon: const Icon(Icons.close),
+          )
+        else
+          const SizedBox(width: 48),
+        Expanded(
+          child: Text(
+            _stage == _Stage.previewingImage
+                ? 'Check your photo'
+                : 'Scan a Card',
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 22,
+              fontWeight: FontWeight.w900,
+              shadows: [
+                Shadow(
+                  color: Color(0x66000000),
+                  offset: Offset(0, 2),
+                  blurRadius: 4,
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 48),
+      ],
+    );
+  }
+
+  /// [bandCenter] is measured from the top of the safe area.
+  Widget _buildBody(double bandCenter) {
     switch (_stage) {
       case _Stage.starting:
-        return const Center(
-          child: CircularProgressIndicator(color: kDunwoodyRed),
-        );
+        return _buildLoading(bandCenter);
 
       case _Stage.permissionDenied:
         return _MessageState(
@@ -387,19 +493,60 @@ class _CameraCapturePageState extends State<CameraCapturePage>
         );
 
       case _Stage.liveCamera:
-        return _buildLiveCamera();
+        return _buildLiveCamera(bandCenter);
 
       case _Stage.previewingImage:
         return _buildPreview();
     }
   }
 
-  Widget _buildLiveCamera() {
+  /// The spinning Poké Ball sitting on the band while the camera starts.
+  Widget _buildLoading(double bandCenter) {
+    const ballSize = 96.0;
+    return Stack(
+      children: [
+        Positioned(
+          top: bandCenter - ballSize / 2,
+          left: 0,
+          right: 0,
+          child: const Column(
+            children: [
+              SpinningPokeBall(
+                size: ballSize,
+                period: Duration(milliseconds: 1500),
+              ),
+              SizedBox(height: 16),
+              Text(
+                'Starting camera…',
+                style: TextStyle(
+                  color: _navy,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCameraFeed(CameraController controller) {
+    // Full-bleed camera feed, cropped rather than letterboxed.
+    return FittedBox(
+      fit: BoxFit.cover,
+      child: SizedBox(
+        width: controller.value.previewSize?.height ?? 1080,
+        height: controller.value.previewSize?.width ?? 1920,
+        child: CameraPreview(controller),
+      ),
+    );
+  }
+
+  Widget _buildLiveCamera(double bandCenter) {
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) {
-      return const Center(
-        child: CircularProgressIndicator(color: kDunwoodyRed),
-      );
+      return _buildLoading(bandCenter);
     }
 
     return LayoutBuilder(
@@ -408,43 +555,28 @@ class _CameraCapturePageState extends State<CameraCapturePage>
         return Stack(
           fit: StackFit.expand,
           children: [
-        // Full-bleed camera feed, cropped rather than letterboxed.
-        FittedBox(
-          fit: BoxFit.cover,
-          child: SizedBox(
-            width: controller.value.previewSize?.height ?? 1080,
-            height: controller.value.previewSize?.width ?? 1920,
-            child: CameraPreview(controller),
-          ),
-        ),
-
-        // Dark scrim with a card-shaped window punched out of it.
-        const _ScanFrameOverlay(),
-
-        // Instruction line sits just under the frame, not at the top.
-        const Positioned(
-          left: 0,
-          right: 0,
-          bottom: 150,
-          child: Center(
-            child: Text(
-              'Line the card up inside the frame',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 15,
-                fontWeight: FontWeight.w500,
-                shadows: [Shadow(blurRadius: 6, color: Colors.black)],
+            // Instruction line sits just under the frame, not at the top.
+            const Positioned(
+              left: 16,
+              right: 16,
+              bottom: 150,
+              child: Text(
+                'Line the card up inside the frame',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: _navy,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
-          ),
-        ),
 
             Positioned(
               left: 0,
               right: 0,
-              bottom: 40,
+              bottom: 36,
               child: Center(
-                child: _ShutterButton(
+                child: PokeBallShutterButton(
                   isBusy: _isCapturing,
                   onPressed: () => _captureImage(viewportSize: viewportSize),
                 ),
@@ -460,29 +592,38 @@ class _CameraCapturePageState extends State<CameraCapturePage>
     final bytes = _capturedBytes;
     if (bytes == null) {
       return const Center(
-        child: Text('No image captured.', style: TextStyle(color: Colors.white)),
+        child: Text('No image captured.', style: TextStyle(color: _navy)),
       );
     }
 
     return Column(
       children: [
+        const SizedBox(height: _headerHeight),
         Expanded(
           child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              // Image.memory works on web AND mobile; Image.file is
-              // unsupported on Flutter Web.
-              child: Image.memory(
-                bytes,
-                fit: BoxFit.contain,
-                width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(28, 8, 28, 8),
+            child: Center(
+              child: AspectRatio(
+                aspectRatio: kCardAspectRatio,
+                child: TradingCardFrame(
+                  padding: const EdgeInsets.all(4),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    // Image.memory works on web AND mobile; Image.file is
+                    // unsupported on Flutter Web.
+                    child: Image.memory(
+                      bytes,
+                      fit: BoxFit.contain,
+                      width: double.infinity,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
           child: Row(
             children: [
               Expanded(
@@ -491,9 +632,14 @@ class _CameraCapturePageState extends State<CameraCapturePage>
                   icon: const Icon(Icons.replay),
                   label: const Text('Retake'),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Colors.white54),
-                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    foregroundColor: _navy,
+                    backgroundColor: Colors.white,
+                    side: const BorderSide(color: _navy, width: 1.5),
+                    minimumSize: const Size.fromHeight(52),
+                    textStyle: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),
@@ -507,15 +653,29 @@ class _CameraCapturePageState extends State<CameraCapturePage>
                     height: 16,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: Colors.white,
+                      color: _navy,
                     ),
                   )
                       : const Icon(Icons.search),
                   label: const Text('Find Card'),
                   style: FilledButton.styleFrom(
-                    backgroundColor: kDunwoodyRed,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    backgroundColor: AppColors.yellow,
+                    foregroundColor: _navy,
+                    disabledBackgroundColor:
+                        AppColors.yellow.withValues(alpha: 0.6),
+                    disabledForegroundColor: _navy.withValues(alpha: 0.7),
+                    minimumSize: const Size.fromHeight(52),
+                    textStyle: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: const BorderSide(
+                        color: Color(0xFFC7A008),
+                        width: 1.5,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -523,27 +683,6 @@ class _CameraCapturePageState extends State<CameraCapturePage>
           ),
         ),
       ],
-    );
-  }
-}
-
-/// Darkens everything outside a centered, card-shaped window and draws
-/// red corner brackets around it — the trading-card equivalent of a QR
-/// scanner's square reticle.
-class _ScanFrameOverlay extends StatelessWidget {
-  const _ScanFrameOverlay();
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final rect = _captureFrameRect(constraints.biggest);
-
-        return CustomPaint(
-          size: Size(constraints.maxWidth, constraints.maxHeight),
-          painter: _ScanFramePainter(cardRect: rect),
-        );
-      },
     );
   }
 }
@@ -611,46 +750,36 @@ Uint8List _cropToCaptureFrame(
   return Uint8List.fromList(img.encodeJpg(cropped, quality: 95));
 }
 
+/// Gold frame and corner brackets around the card window, like the border
+/// of a trading card. The area outside the window is painted by
+/// [PokeBallBackgroundPainter].
 class _ScanFramePainter extends CustomPainter {
   _ScanFramePainter({required this.cardRect});
 
   final Rect cardRect;
 
-  static const double _radius = 14;
+  static const double radius = 14;
   static const double _bracketLength = 34;
-  static const double _bracketWidth = 5;
+  static const double _bracketWidth = 6;
 
   @override
   void paint(Canvas canvas, Size size) {
     final rrect = RRect.fromRectAndRadius(
       cardRect,
-      const Radius.circular(_radius),
+      const Radius.circular(radius),
     );
 
-    // Scrim everywhere except the card window.
-    final scrim = Path.combine(
-      PathOperation.difference,
-      Path()..addRect(Offset.zero & size),
-      Path()..addRRect(rrect),
-    );
-    canvas.drawPath(scrim, Paint()..color = Colors.black.withOpacity(0.68));
-
-    // Thin outline of the window itself.
+    // Thin gold outline of the window itself.
     canvas.drawRRect(
       rrect,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5
-        ..color = Colors.white24,
+        ..strokeWidth = 3
+        ..color = AppColors.yellow,
     );
 
-    // Red corner brackets.
-    final bracket = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = _bracketWidth
-      ..strokeCap = StrokeCap.round
-      ..color = kDunwoodyRed;
-
+    // Thicker gold corner brackets with a darker gold edge so they read on
+    // both the red top and the light bottom.
     final l = cardRect.left;
     final r = cardRect.right;
     final t = cardRect.top;
@@ -659,69 +788,46 @@ class _ScanFramePainter extends CustomPainter {
     final path = Path()
     // Top-left
       ..moveTo(l, t + _bracketLength)
-      ..lineTo(l, t + _radius)
-      ..quadraticBezierTo(l, t, l + _radius, t)
+      ..lineTo(l, t + radius)
+      ..quadraticBezierTo(l, t, l + radius, t)
       ..lineTo(l + _bracketLength, t)
     // Top-right
       ..moveTo(r - _bracketLength, t)
-      ..lineTo(r - _radius, t)
-      ..quadraticBezierTo(r, t, r, t + _radius)
+      ..lineTo(r - radius, t)
+      ..quadraticBezierTo(r, t, r, t + radius)
       ..lineTo(r, t + _bracketLength)
     // Bottom-right
       ..moveTo(r, b - _bracketLength)
-      ..lineTo(r, b - _radius)
-      ..quadraticBezierTo(r, b, r - _radius, b)
+      ..lineTo(r, b - radius)
+      ..quadraticBezierTo(r, b, r - radius, b)
       ..lineTo(r - _bracketLength, b)
     // Bottom-left
       ..moveTo(l + _bracketLength, b)
-      ..lineTo(l + _radius, b)
-      ..quadraticBezierTo(l, b, l, b - _radius)
+      ..lineTo(l + radius, b)
+      ..quadraticBezierTo(l, b, l, b - radius)
       ..lineTo(l, b - _bracketLength);
 
-    canvas.drawPath(path, bracket);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = _bracketWidth + 3
+        ..strokeCap = StrokeCap.round
+        ..color = const Color(0xFFC7A008),
+    );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = _bracketWidth
+        ..strokeCap = StrokeCap.round
+        ..color = AppColors.yellow,
+    );
   }
 
   @override
   bool shouldRepaint(_ScanFramePainter oldDelegate) =>
       oldDelegate.cardRect != cardRect;
-}
-
-class _ShutterButton extends StatelessWidget {
-  const _ShutterButton({required this.isBusy, required this.onPressed});
-
-  final bool isBusy;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: isBusy ? null : onPressed,
-      child: Container(
-        width: 76,
-        height: 76,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: Colors.white, width: 4),
-        ),
-        padding: const EdgeInsets.all(5),
-        child: Container(
-          decoration: const BoxDecoration(
-            shape: BoxShape.circle,
-            color: kDunwoodyRed,
-          ),
-          child: isBusy
-              ? const Padding(
-            padding: EdgeInsets.all(18),
-            child: CircularProgressIndicator(
-              strokeWidth: 2.5,
-              color: Colors.white,
-            ),
-          )
-              : null,
-        ),
-      ),
-    );
-  }
 }
 
 class _MessageState extends StatelessWidget {
@@ -739,45 +845,61 @@ class _MessageState extends StatelessWidget {
   final String actionLabel;
   final Future<void> Function() onAction;
 
+  static const Color _navy = Color(0xFF003A70);
+
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 56, color: kDunwoodyRed),
-            const SizedBox(height: 18),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 20,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white70, fontSize: 15),
-            ),
-            const SizedBox(height: 26),
-            FilledButton(
-              onPressed: onAction,
-              style: FilledButton.styleFrom(
-                backgroundColor: kDunwoodyRed,
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 28,
-                  vertical: 14,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 72, 24, 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: TradingCardFrame(
+            padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 56, color: AppColors.red),
+                const SizedBox(height: 18),
+                Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: _navy,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
-              ),
-              child: Text(actionLabel),
+                const SizedBox(height: 10),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.black54, fontSize: 15),
+                ),
+                const SizedBox(height: 26),
+                FilledButton(
+                  onPressed: onAction,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.yellow,
+                    foregroundColor: _navy,
+                    minimumSize: const Size.fromHeight(52),
+                    textStyle: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: const BorderSide(
+                        color: Color(0xFFC7A008),
+                        width: 1.5,
+                      ),
+                    ),
+                  ),
+                  child: Text(actionLabel),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
