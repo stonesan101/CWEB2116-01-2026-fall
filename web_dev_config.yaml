@@ -1,0 +1,9 @@
+# Settings for `flutter run -d chrome` (read automatically by the Flutter tool).
+#
+# The browser keeps saved data (including the login token) separately for
+# each address, and the port is part of the address. Without a fixed port,
+# Flutter picks a random one on every run, so a restarted app can't see the
+# token it saved last time and shows "Guest". Keep this port the same.
+server:
+  host: localhost
+  port: 5000
