@@ -1,0 +1,14 @@
+# Pokémon theme for Login and Sign Up: emulator test (2026-10-21)
+
+Story: #42. Device: Android emulator `poki_x86_64` (1080x2400). No server needed; these screens render without one.
+
+| # | Screen | Result | Screenshot |
+|---|---|---|---|
+| 1 | Login, before (master `a699ac8`) | Plain white page, default fields and button | [01-before-login.png](01-before-login.png) |
+| 2 | Sign Up, before | Plain white page, default fields and button | [02-before-sign-up.png](02-before-sign-up.png) |
+| 3 | Login, after | Red Poké Ball background, gold-framed card, yellow **Log in** button | [03-after-login.png](03-after-login.png) |
+| 4 | Sign Up, after | Same background widget in blue, same card and button | [04-after-sign-up.png](04-after-sign-up.png) |
+| 5 | Sign Up with the keyboard open | Page scrolls so the focused field stays visible; no overflow | [05-sign-up-keyboard-open.png](05-sign-up-keyboard-open.png) |
+| 6 | Login submitted empty | Same validation messages as before, styled in the card | [06-login-validation-errors.png](06-login-validation-errors.png) |
+
+Automated: `test/auth_screens_test.dart` renders both pages on a 320x568 screen with the keyboard open and 200% text (it caught a header overflow during development); all 71 app tests pass.
