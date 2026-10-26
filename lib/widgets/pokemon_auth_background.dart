@@ -25,6 +25,42 @@ class PokemonAuthPalette {
     top: Color(0xFF3D7DCA),
     bottom: Color(0xFF003A70),
   );
+
+  /// A palette for any color, e.g. a Pokémon type color. The gradient only
+  /// darkens a little so light colors stay light enough for dark text.
+  factory PokemonAuthPalette.fromColor(Color color) => PokemonAuthPalette(
+        top: color,
+        bottom: Color.lerp(color, Colors.black, 0.2)!,
+      );
+
+  /// Dark text color used on light palettes.
+  static const darkForeground = Color(0xFF1B1B1F);
+
+  /// White or [darkForeground], whichever stays more readable across the
+  /// whole gradient (the worst of its contrast against [top] and [bottom]).
+  Color get foreground {
+    double worstContrast(Color text) => math.min(
+          contrastRatio(text, top),
+          contrastRatio(text, bottom),
+        );
+    return worstContrast(Colors.white) >= worstContrast(darkForeground)
+        ? Colors.white
+        : darkForeground;
+  }
+
+  /// WCAG contrast ratio between two colors, from 1 to 21.
+  static double contrastRatio(Color a, Color b) {
+    final la = a.computeLuminance();
+    final lb = b.computeLuminance();
+    return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is PokemonAuthPalette && other.top == top && other.bottom == bottom;
+
+  @override
+  int get hashCode => Object.hash(top, bottom);
 }
 
 /// Poké Ball styled page for the auth screens, drawn entirely in code.
@@ -121,7 +157,7 @@ class PokemonAuthBackground extends StatelessWidget {
                             PokeBallBackgroundPainter.bandHeight / 2 -
                             _pokemonSize,
                         left: 8,
-                        child: _PokemonArt(id: pokemonId!, size: _pokemonSize),
+                        child: PokemonArtwork(id: pokemonId!, size: _pokemonSize),
                       ),
                     Positioned(
                       top: headerHeight - _ballRadius,
@@ -140,20 +176,19 @@ class PokemonAuthBackground extends StatelessWidget {
   }
 }
 
-/// A Pokémon's official artwork from PokéAPI, standing on the band and
-/// facing the middle of the page.
+/// A Pokémon's official artwork from PokéAPI, mirrored so it faces right
+/// (towards the middle of the page when it stands on the left).
 ///
 /// Fades in once loaded. If the image can't load (offline, or in widget
 /// tests) the space just stays empty.
-class _PokemonArt extends StatelessWidget {
-  const _PokemonArt({required this.id, required this.size});
+class PokemonArtwork extends StatelessWidget {
+  const PokemonArtwork({super.key, required this.id, required this.size});
 
   final int id;
   final double size;
 
   @override
   Widget build(BuildContext context) {
-    // Mirrored so the Pokémon faces the Poké Ball in the middle.
     return Transform.flip(
       flipX: true,
       child: Image.network(

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 import 'package:permission_handler/permission_handler.dart';
 
+import '../../services/random_pokemon_api.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/poke_ball_shutter_button.dart';
 import '../../widgets/pokemon_auth_background.dart';
@@ -35,10 +36,19 @@ class CapturedCard {
 /// gold frame before capturing with the Poké Ball shutter button. After
 /// capture the shot is previewed in a gold card frame with Retake / Find
 /// Card.
+///
+/// A random "wild" Pokémon from [wildPokemonLoader] appears above the frame
+/// and the top of the background takes its primary type's color. It is
+/// loaded once per visit, so the confirm step and retakes keep the same
+/// Pokémon. Until it loads, or if it can't, the background stays red.
 class CameraCapturePage extends StatefulWidget {
-  const CameraCapturePage({super.key, this.onSubmit});
+  const CameraCapturePage({super.key, this.onSubmit, this.wildPokemonLoader});
 
   final Future<void> Function(CapturedCard card)? onSubmit;
+
+  /// Picks the wild Pokémon, e.g. [RandomPokemonApi.fetchRandom]. Null
+  /// keeps the default red background.
+  final WildPokemonLoader? wildPokemonLoader;
 
   @override
   State<CameraCapturePage> createState() => _CameraCapturePageState();
@@ -68,11 +78,27 @@ class _CameraCapturePageState extends State<CameraCapturePage>
   bool _isSubmitting = false;
   bool _isRetaking = false;
 
+  WildPokemon? _wildPokemon;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _startPermissionFlow();
+    _loadWildPokemon();
+  }
+
+  Future<void> _loadWildPokemon() async {
+    final loader = widget.wildPokemonLoader;
+    if (loader == null) return;
+    WildPokemon? pokemon;
+    try {
+      pokemon = await loader();
+    } catch (_) {
+      // Purely decorative; keep the red background.
+    }
+    if (!mounted || pokemon == null) return;
+    setState(() => _wildPokemon = pokemon);
   }
 
   @override
@@ -329,12 +355,44 @@ class _CameraCapturePageState extends State<CameraCapturePage>
   /// Height of the Retake / Find Card row, padding included.
   static const double _previewButtonsHeight = 84;
 
+  /// Where the wild Pokémon banner starts, just under the top bar.
+  static const double _bannerTop = 60;
+
+  /// Full height of the wild Pokémon banner.
+  static const double _bannerHeight = 60;
+
   static const Color _navy = Color(0xFF003A70);
+
+  /// The background colors for the current wild Pokémon, red until one
+  /// has loaded (or if its type has no color).
+  PokemonAuthPalette get _palette {
+    final color = _wildPokemon?.color;
+    return color == null
+        ? PokemonAuthPalette.red
+        : PokemonAuthPalette.fromColor(color);
+  }
+
+  /// Space the banner takes above the photo on the confirm step.
+  double get _previewBannerSpace =>
+      _wildPokemon == null ? 0 : _bannerTop + _bannerHeight - _headerHeight;
 
   @override
   Widget build(BuildContext context) {
+    // Fades from red to the type color once the Pokémon arrives.
+    return TweenAnimationBuilder<PokemonAuthPalette>(
+      tween: _PaletteTween(end: _palette),
+      duration: const Duration(milliseconds: 600),
+      curve: Curves.easeInOut,
+      builder: (context, palette, _) => _buildPage(context, palette),
+    );
+  }
+
+  Widget _buildPage(BuildContext context, PokemonAuthPalette palette) {
+    final foreground = palette.foreground;
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
+      value: foreground == Colors.white
+          ? SystemUiOverlayStyle.light
+          : SystemUiOverlayStyle.dark,
       child: Scaffold(
         backgroundColor: PokeBallBackgroundPainter.lowerColor,
         body: LayoutBuilder(
@@ -356,7 +414,11 @@ class _CameraCapturePageState extends State<CameraCapturePage>
               _Stage.liveCamera => frame.center.dy,
               _Stage.previewingImage => padding.top +
                   _headerHeight +
-                  (safeSize.height - _headerHeight - _previewButtonsHeight) /
+                  _previewBannerSpace +
+                  (safeSize.height -
+                          _headerHeight -
+                          _previewBannerSpace -
+                          _previewButtonsHeight) /
                       2,
               _ => padding.top + safeSize.height * 0.42,
             };
@@ -371,7 +433,7 @@ class _CameraCapturePageState extends State<CameraCapturePage>
                 Positioned.fill(
                   child: CustomPaint(
                     painter: PokeBallBackgroundPainter(
-                      palette: PokemonAuthPalette.red,
+                      palette: palette,
                       bandCenter: bandCenter,
                       window: showFeed
                           ? RRect.fromRectAndRadius(
@@ -395,11 +457,15 @@ class _CameraCapturePageState extends State<CameraCapturePage>
                         Positioned.fill(
                           child: _buildBody(bandCenter - padding.top),
                         ),
+                        ..._buildBanner(
+                          foreground,
+                          frameTop: frame.top - padding.top,
+                        ),
                         Positioned(
                           top: 8,
                           left: 8,
                           right: 8,
-                          child: _buildTopBar(context),
+                          child: _buildTopBar(context, foreground),
                         ),
                       ],
                     ),
@@ -413,7 +479,32 @@ class _CameraCapturePageState extends State<CameraCapturePage>
     );
   }
 
-  Widget _buildTopBar(BuildContext context) {
+  /// The wild Pokémon above the card window or photo, never over the
+  /// camera feed or the controls. [frameTop] is the top of the camera
+  /// window, measured from the top of the safe area.
+  List<Widget> _buildBanner(Color foreground, {required double frameTop}) {
+    final pokemon = _wildPokemon;
+    if (pokemon == null) return const [];
+    final height = switch (_stage) {
+      // Shrinks to fit the gap above the window and hides if it's too small.
+      _Stage.liveCamera => math.min(_bannerHeight, frameTop - _bannerTop - 6),
+      _Stage.starting || _Stage.previewingImage => _bannerHeight,
+      _ => 0.0,
+    };
+    if (height < 36) return const [];
+    return [
+      Positioned(
+        top: _bannerTop,
+        left: 16,
+        right: 16,
+        height: height,
+        child: _WildPokemonBanner(pokemon: pokemon, foreground: foreground),
+      ),
+    ];
+  }
+
+  Widget _buildTopBar(BuildContext context, Color foreground) {
+    final onLight = foreground != Colors.white;
     return Row(
       children: [
         // Every stage (permission denied, errors, live camera, preview)
@@ -423,8 +514,8 @@ class _CameraCapturePageState extends State<CameraCapturePage>
             tooltip: 'Close',
             onPressed: () => Navigator.of(context).maybePop(),
             style: IconButton.styleFrom(
-              backgroundColor: Colors.white24,
-              foregroundColor: Colors.white,
+              backgroundColor: onLight ? Colors.black12 : Colors.white24,
+              foregroundColor: foreground,
             ),
             icon: const Icon(Icons.close),
           )
@@ -438,17 +529,19 @@ class _CameraCapturePageState extends State<CameraCapturePage>
             textAlign: TextAlign.center,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: foreground,
               fontSize: 22,
               fontWeight: FontWeight.w900,
-              shadows: [
-                Shadow(
-                  color: Color(0x66000000),
-                  offset: Offset(0, 2),
-                  blurRadius: 4,
-                ),
-              ],
+              shadows: onLight
+                  ? null
+                  : const [
+                      Shadow(
+                        color: Color(0x66000000),
+                        offset: Offset(0, 2),
+                        blurRadius: 4,
+                      ),
+                    ],
             ),
           ),
         ),
@@ -598,7 +691,7 @@ class _CameraCapturePageState extends State<CameraCapturePage>
 
     return Column(
       children: [
-        const SizedBox(height: _headerHeight),
+        SizedBox(height: _headerHeight + _previewBannerSpace),
         Expanded(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(28, 8, 28, 8),
@@ -828,6 +921,86 @@ class _ScanFramePainter extends CustomPainter {
   @override
   bool shouldRepaint(_ScanFramePainter oldDelegate) =>
       oldDelegate.cardRect != cardRect;
+}
+
+/// "A wild Charmander appeared!" with the Pokémon's artwork and type, in
+/// [foreground] so it reads on the type color behind it. Scales down to
+/// whatever height it is given.
+class _WildPokemonBanner extends StatelessWidget {
+  const _WildPokemonBanner({required this.pokemon, required this.foreground});
+
+  final WildPokemon pokemon;
+  final Color foreground;
+
+  @override
+  Widget build(BuildContext context) {
+    final type = pokemon.type[0].toUpperCase() + pokemon.type.substring(1);
+    return Semantics(
+      container: true,
+      label: 'A wild ${pokemon.name} appeared! $type type.',
+      child: ExcludeSemantics(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              PokemonArtwork(id: pokemon.id, size: 60),
+              const SizedBox(width: 8),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'A wild ${pokemon.name} appeared!',
+                    style: TextStyle(
+                      color: foreground,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: foreground, width: 1.5),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 2,
+                      ),
+                      child: Text(
+                        '$type type',
+                        style: TextStyle(
+                          color: foreground,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Lerps both colors of a [PokemonAuthPalette] for the background fade.
+class _PaletteTween extends Tween<PokemonAuthPalette> {
+  _PaletteTween({super.end});
+
+  @override
+  PokemonAuthPalette lerp(double t) {
+    final begin = this.begin ?? end!;
+    return PokemonAuthPalette(
+      top: Color.lerp(begin.top, end!.top, t)!,
+      bottom: Color.lerp(begin.bottom, end!.bottom, t)!,
+    );
+  }
 }
 
 class _MessageState extends StatelessWidget {

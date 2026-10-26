@@ -13,3 +13,23 @@ Story: #45. Device: Android emulator `poki_x86_64` (1080x2400) with its virtual-
 Also checked: **Retake** goes back to the live camera, and the close button still leaves the scanner.
 
 Automated: `test/poke_ball_shutter_button_test.dart` covers the new shutter (tap takes the photo, "Take photo" screen reader label, 48x48+ tap target, busy state ignores taps, works with animations off); all 76 app tests pass.
+
+## Random Pokémon type color (2026-10-26)
+
+E asked for the background to use a random Pokémon's "base attack color". Pokémon don't have an attack color, so this uses the color of the random Pokémon's **primary type** (the first entry in PokéAPI's `types`, e.g. Fire `#EE8130`, Electric `#F7D02C`), with the 18 standard type colors.
+
+Each time Capture opens it picks an id from 1–1025, fetches `https://pokeapi.co/api/v2/pokemon/{id}`, fades the top of the background from red to the type color, and shows the official artwork with "A wild … appeared!" and the type between the title and the window. Confirm/Retake is the same screen, so it keeps the same Pokémon and color; Retake doesn't fetch again. Text and the close button switch between white and dark, whichever has better contrast on the color. Offline, slow (8 s timeout) or bad responses keep the red.
+
+Emulator `poki_x86_64` started with `-dns-server 10.1.1.20` (the campus network blocked 8.8.8.8 on this day).
+
+| # | Screen | Result | Screenshot |
+|---|---|---|---|
+| 6 | Capture, Jumpluff | Grass green, dark text | [06-type-capture-grass.png](06-type-capture-grass.png) |
+| 7 | Confirm, same visit | Same Jumpluff and green, banner moves the photo down a little | [07-type-confirm-grass.png](07-type-confirm-grass.png) |
+| 8 | Capture, Tapu Koko (light color) | Electric yellow, dark text and close button stay readable | [08-type-capture-electric.png](08-type-capture-electric.png) |
+| 9 | Confirm, same visit | Same Tapu Koko and yellow | [09-type-confirm-electric.png](09-type-confirm-electric.png) |
+| 10 | Tap **Retake** | Back to the camera with the same Pokémon, no new fetch | [10-type-retake-same-pokemon.png](10-type-retake-same-pokemon.png) |
+| 11 | Six more opens (tops only) | Fighting (white text), Steel, Grass, Fairy, Fairy, Normal (dark text) | [11-type-six-opens.png](11-type-six-opens.png) |
+| 12 | No DNS on the emulator | Stays red, no banner, camera works as before | [12-type-offline-fallback-red.png](12-type-offline-fallback-red.png) |
+
+Automated: `test/wild_pokemon_test.dart` (16 tests) covers the type-to-color map, PokéAPI parsing, random id range, fallback to null on errors/bad status/bad body/timeout, the white-or-dark contrast choice (and that it is at least 3:1 on every type color), and the page itself with a fake loader: red while loading, fade to the type color with the banner, red on failure/null/no loader, and only one load per visit. No test touches the network. All 92 tests pass; `flutter analyze` shows only the 2 existing `auth_server` infos.
