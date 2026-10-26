@@ -42,3 +42,11 @@ E asked for the Pokémon image to be 50% bigger: the artwork went from 60 to 90 
 |---|---|---|---|
 | 13 | Capture, Baltoy | 1.5x artwork, ends just above the window | [13-bigger-artwork-capture.png](13-bigger-artwork-capture.png) |
 | 14 | Confirm, same visit | Same Baltoy at 1.5x, photo and buttons clear | [14-bigger-artwork-confirm.png](14-bigger-artwork-confirm.png) |
+
+### "Confirm Scan" header
+
+E didn't like "Check your photo", so the confirm step's title is now **Confirm Scan**, to pair with **Scan a Card** on Capture.
+
+| # | Screen | Result | Screenshot |
+|---|---|---|---|
+| 15 | Confirm, Togepi | Title reads "Confirm Scan"; Fairy pink, dark text | [15-confirm-scan-header.png](15-confirm-scan-header.png) |

@@ -524,7 +524,7 @@ class _CameraCapturePageState extends State<CameraCapturePage>
         Expanded(
           child: Text(
             _stage == _Stage.previewingImage
-                ? 'Check your photo'
+                ? 'Confirm Scan'
                 : 'Scan a Card',
             textAlign: TextAlign.center,
             maxLines: 1,
