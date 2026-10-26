@@ -40,10 +40,9 @@ The app talks to the auth server in `auth_server/` on port 8080:
 JWT_SECRET=local-dev-secret dart run auth_server/bin/server.dart
 ```
 
-On an Android **emulator** the app reaches the PC at `10.0.2.2:8080`.
-Android blocks plain `http://` by default, so login from Android currently fails
-with "Could not reach the server" until the app allows cleartext traffic to the
-dev server or uses HTTPS (tracked with the Login story).
+On Android (a real phone or the emulator), run `adb reverse tcp:8080 tcp:8080`
+before `flutter run` so the app's `localhost:8080` reaches the server on the PC.
+Without it, login fails with "Could not reach the server".
 
 ## How to run the tests
 
