@@ -33,3 +33,12 @@ Emulator `poki_x86_64` started with `-dns-server 10.1.1.20` (the campus network 
 | 12 | No DNS on the emulator | Stays red, no banner, camera works as before | [12-type-offline-fallback-red.png](12-type-offline-fallback-red.png) |
 
 Automated: `test/wild_pokemon_test.dart` (16 tests) covers the type-to-color map, PokéAPI parsing, random id range, fallback to null on errors/bad status/bad body/timeout, the white-or-dark contrast choice (and that it is at least 3:1 on every type color), and the page itself with a fake loader: red while loading, fade to the type color with the banner, red on failure/null/no loader, and only one load per visit. No test touches the network. All 92 tests pass; `flutter analyze` shows only the 2 existing `auth_server` infos.
+
+### Bigger artwork
+
+E asked for the Pokémon image to be 50% bigger: the artwork went from 60 to 90 dp and the banner from 60 to 90 dp tall. On Capture it still scales down to the gap above the window (and hides below 36 dp), so it never covers the window or the buttons; on Confirm the photo gets a little smaller to make room.
+
+| # | Screen | Result | Screenshot |
+|---|---|---|---|
+| 13 | Capture, Baltoy | 1.5x artwork, ends just above the window | [13-bigger-artwork-capture.png](13-bigger-artwork-capture.png) |
+| 14 | Confirm, same visit | Same Baltoy at 1.5x, photo and buttons clear | [14-bigger-artwork-confirm.png](14-bigger-artwork-confirm.png) |

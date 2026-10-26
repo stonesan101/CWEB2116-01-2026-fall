@@ -359,7 +359,7 @@ class _CameraCapturePageState extends State<CameraCapturePage>
   static const double _bannerTop = 60;
 
   /// Full height of the wild Pokémon banner.
-  static const double _bannerHeight = 60;
+  static const double _bannerHeight = 90;
 
   static const Color _navy = Color(0xFF003A70);
 
@@ -944,7 +944,7 @@ class _WildPokemonBanner extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              PokemonArtwork(id: pokemon.id, size: 60),
+              PokemonArtwork(id: pokemon.id, size: 90),
               const SizedBox(width: 8),
               Column(
                 mainAxisSize: MainAxisSize.min,
