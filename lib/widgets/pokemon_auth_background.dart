@@ -25,6 +25,42 @@ class PokemonAuthPalette {
     top: Color(0xFF3D7DCA),
     bottom: Color(0xFF003A70),
   );
+
+  /// A palette for any color, e.g. a Pokémon type color. The gradient only
+  /// darkens a little so light colors stay light enough for dark text.
+  factory PokemonAuthPalette.fromColor(Color color) => PokemonAuthPalette(
+        top: color,
+        bottom: Color.lerp(color, Colors.black, 0.2)!,
+      );
+
+  /// Dark text color used on light palettes.
+  static const darkForeground = Color(0xFF1B1B1F);
+
+  /// White or [darkForeground], whichever stays more readable across the
+  /// whole gradient (the worst of its contrast against [top] and [bottom]).
+  Color get foreground {
+    double worstContrast(Color text) => math.min(
+          contrastRatio(text, top),
+          contrastRatio(text, bottom),
+        );
+    return worstContrast(Colors.white) >= worstContrast(darkForeground)
+        ? Colors.white
+        : darkForeground;
+  }
+
+  /// WCAG contrast ratio between two colors, from 1 to 21.
+  static double contrastRatio(Color a, Color b) {
+    final la = a.computeLuminance();
+    final lb = b.computeLuminance();
+    return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is PokemonAuthPalette && other.top == top && other.bottom == bottom;
+
+  @override
+  int get hashCode => Object.hash(top, bottom);
 }
 
 /// Poké Ball styled page for the auth screens, drawn entirely in code.
@@ -55,7 +91,7 @@ class PokemonAuthBackground extends StatelessWidget {
   /// from PokéAPI's official artwork. Nothing is shown when null or offline.
   final int? pokemonId;
 
-  static const lowerColor = Color(0xFFF4F5FB);
+  static const lowerColor = PokeBallBackgroundPainter.lowerColor;
   static const _ballRadius = 46.0;
   static const _pokemonSize = 104.0;
 
@@ -81,7 +117,7 @@ class PokemonAuthBackground extends StatelessWidget {
                   fit: StackFit.passthrough,
                   children: [
                     CustomPaint(
-                      painter: _PokeBallPainter(
+                      painter: PokeBallBackgroundPainter(
                         palette: palette,
                         bandCenter: headerHeight,
                       ),
@@ -118,10 +154,10 @@ class PokemonAuthBackground extends StatelessWidget {
                       Positioned(
                         top:
                             headerHeight -
-                            _PokeBallPainter.bandHeight / 2 -
+                            PokeBallBackgroundPainter.bandHeight / 2 -
                             _pokemonSize,
                         left: 8,
-                        child: _PokemonArt(id: pokemonId!, size: _pokemonSize),
+                        child: PokemonArtwork(id: pokemonId!, size: _pokemonSize),
                       ),
                     Positioned(
                       top: headerHeight - _ballRadius,
@@ -140,20 +176,19 @@ class PokemonAuthBackground extends StatelessWidget {
   }
 }
 
-/// A Pokémon's official artwork from PokéAPI, standing on the band and
-/// facing the middle of the page.
+/// A Pokémon's official artwork from PokéAPI, mirrored so it faces right
+/// (towards the middle of the page when it stands on the left).
 ///
 /// Fades in once loaded. If the image can't load (offline, or in widget
 /// tests) the space just stays empty.
-class _PokemonArt extends StatelessWidget {
-  const _PokemonArt({required this.id, required this.size});
+class PokemonArtwork extends StatelessWidget {
+  const PokemonArtwork({super.key, required this.id, required this.size});
 
   final int id;
   final double size;
 
   @override
   Widget build(BuildContext context) {
-    // Mirrored so the Pokémon faces the Poké Ball in the middle.
     return Transform.flip(
       flipX: true,
       child: Image.network(
@@ -322,6 +357,29 @@ class _TradingCard extends StatelessWidget {
       progressIndicatorTheme: const ProgressIndicatorThemeData(color: _navy),
     );
 
+    return TradingCardFrame(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 12),
+      child: Theme(data: cardTheme, child: child),
+    );
+  }
+}
+
+/// White panel with a gold gradient border and a soft shadow, like the
+/// frame of a trading card.
+class TradingCardFrame extends StatelessWidget {
+  const TradingCardFrame({
+    super.key,
+    required this.child,
+    this.padding = EdgeInsets.zero,
+  });
+
+  final Widget child;
+
+  /// Space between the gold border and [child].
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
@@ -345,10 +403,7 @@ class _TradingCard extends StatelessWidget {
             color: Colors.white,
             borderRadius: BorderRadius.circular(16),
           ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 12),
-            child: Theme(data: cardTheme, child: child),
-          ),
+          child: Padding(padding: padding, child: child),
         ),
       ),
     );
@@ -357,17 +412,36 @@ class _TradingCard extends StatelessWidget {
 
 /// Paints the colored top, the black band, and faint Poké Ball watermarks.
 /// The spinning ball on the band is a widget on top of this.
-class _PokeBallPainter extends CustomPainter {
-  const _PokeBallPainter({required this.palette, required this.bandCenter});
+///
+/// Also used behind the camera screens. There, [window] cuts a hole in the
+/// background so the live camera feed underneath shows through.
+class PokeBallBackgroundPainter extends CustomPainter {
+  const PokeBallBackgroundPainter({
+    required this.palette,
+    required this.bandCenter,
+    this.window,
+  });
 
   final PokemonAuthPalette palette;
+
+  /// Distance from the top to the middle of the black band.
   final double bandCenter;
+
+  /// Area left transparent, or null to paint everywhere.
+  final RRect? window;
 
   static const bandHeight = 14.0;
   static const _black = Color(0xFF1B1B1F);
 
+  /// The light lower half.
+  static const lowerColor = Color(0xFFF4F5FB);
+
   @override
   void paint(Canvas canvas, Size size) {
+    final window = this.window;
+    if (window != null) canvas.saveLayer(Offset.zero & size, Paint());
+
+    canvas.drawRect(Offset.zero & size, Paint()..color = lowerColor);
     final topRect = Rect.fromLTWH(0, 0, size.width, bandCenter);
 
     canvas.drawRect(
@@ -412,6 +486,11 @@ class _PokeBallPainter extends CustomPainter {
       ),
       Paint()..color = _black,
     );
+
+    if (window != null) {
+      canvas.drawRRect(window, Paint()..blendMode = BlendMode.clear);
+      canvas.restore();
+    }
   }
 
   void _drawPokeBallOutline(
@@ -458,6 +537,8 @@ class _PokeBallPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_PokeBallPainter oldDelegate) =>
-      oldDelegate.palette != palette || oldDelegate.bandCenter != bandCenter;
+  bool shouldRepaint(PokeBallBackgroundPainter oldDelegate) =>
+      oldDelegate.palette != palette ||
+      oldDelegate.bandCenter != bandCenter ||
+      oldDelegate.window != window;
 }

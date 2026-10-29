@@ -14,6 +14,7 @@ import 'screens/scan/result_screen.dart';
 import 'screens/scan/scan_screen.dart';
 import 'screens/auth/register_screen.dart';
 import 'services/identify_api.dart';
+import 'services/random_pokemon_api.dart';
 
 class ObjectScannerApp extends StatelessWidget {
   ObjectScannerApp({
@@ -35,6 +36,7 @@ class ObjectScannerApp extends StatelessWidget {
 
   final AuthService _auth;
   final IdentifyApi _identifyApi;
+  final RandomPokemonApi _randomPokemonApi = RandomPokemonApi();
 
   /// Saved preferences loaded in main(); in-memory defaults when not given.
   final AppPreferences _preferences;
@@ -83,7 +85,10 @@ class ObjectScannerApp extends StatelessWidget {
               preferences: _preferences,
               historyRepository: _history,
             ),
-        AppRoutes.scan: (_) => ScanScreen(identifyApi: _identifyApi),
+        AppRoutes.scan: (_) => ScanScreen(
+              identifyApi: _identifyApi,
+              wildPokemonLoader: _randomPokemonApi.fetchRandom,
+            ),
         AppRoutes.camera: (_) => const CameraScreen(),
         AppRoutes.result: (context) {
           final args = ModalRoute.of(context)?.settings.arguments;
