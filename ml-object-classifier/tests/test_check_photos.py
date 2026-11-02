@@ -175,6 +175,43 @@ def test_split_is_reproducible_with_seed(data_root):
     assert first == second
 
 
+def test_val_and_test_csv_list_cleaned_photos(data_root):
+    from check_photos import check_photos
+
+    add_valid_set(data_root)
+
+    result = check_photos(data_root, seed=42)
+
+    for split in ("val", "test"):
+        rows = read_csv(data_root / f"{split}.csv")
+        assert rows and rows[0].keys() == {"path", "card_id"}
+        for row in rows:
+            assert row["path"].startswith(f"photos_clean/{split}/{row['card_id']}/")
+            assert (data_root / row["path"]).is_file()
+            assert result["splits"][row["card_id"]] == split
+
+
+def test_train_val_test_do_not_overlap(data_root):
+    """18: no image in two splits, and every val/test card is also in train."""
+    from augment import augment
+    from check_photos import check_photos
+
+    ref = data_root / "reference"
+    ref.mkdir()
+    for cid in CARD_IDS:
+        Image.new("RGB", (245, 342), (120, 30, 30)).save(ref / f"{cid}.png")
+    add_valid_set(data_root)
+
+    augment(data_root, variants=1, seed=42)
+    check_photos(data_root, seed=42)
+
+    splits = {s: read_csv(data_root / f"{s}.csv") for s in ("train", "val", "test")}
+    paths = [r["path"] for rows in splits.values() for r in rows]
+    assert len(paths) == len(set(paths))
+    train_ids = {r["card_id"] for r in splits["train"]}
+    assert {r["card_id"] for r in splits["val"] + splits["test"]} <= train_ids
+
+
 def test_photos_never_written_to_training(data_root):
     from check_photos import check_photos
 

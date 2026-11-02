@@ -84,6 +84,23 @@ def test_variant_differs_from_source(data_root):
     assert np.abs(variants[0] - variants[1]).mean() > 1
 
 
+# 18. Training split
+
+def test_train_csv_lists_reference_and_augmented_images(data_root):
+    from augment import augment
+
+    augment(data_root, variants=2, seed=42)
+
+    with open(data_root / "train.csv", newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    assert rows[0].keys() == {"path", "card_id"}
+    assert len(rows) == 9  # 3 cards x (1 reference + 2 variants)
+    for row in rows:
+        assert (data_root / row["path"]).is_file()
+        assert row["card_id"] in row["path"]
+    assert {"reference/sv03.5-001.png", "augmented/sv03.5-001/sv03.5-001_aug01.jpg"} <= {r["path"] for r in rows}
+
+
 def test_missing_reference_image_is_reported_not_fatal(data_root):
     from augment import augment
 
