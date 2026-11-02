@@ -1,0 +1,24 @@
+# Card reference dataset (Story #17). Card data and images come from TCGdex;
+# the API base URL can be overridden with the CARD_API_BASE_URL env var.
+dataset_version: tcgdex-ref-v1
+
+# TCGdex set ids. Adding a set here is all it takes to grow the dataset.
+sets:
+  - sv03.5   # Scarlet & Violet 151 (207 cards)
+
+# Everything below data_root stays out of Git. Relative to ml-object-classifier/.
+data_root: data/card-ref
+
+api:
+  timeout_seconds: 10
+  max_retries: 3
+
+augment:
+  variants_per_card: 5
+  seed: 42
+
+photos:
+  val_ratio: 0.5
+  seed: 42
+  min_side: 224
+  max_side: 1024

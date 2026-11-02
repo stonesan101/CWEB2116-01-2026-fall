@@ -1,5 +1,18 @@
 # ML Object Classifier – Training Pipeline (baseline v0.1.0)
 
+## Card reference dataset (Story #17)
+Card data and images come from the TCGdex API (`api.tcgdex.net`, free, no key). Labels are TCGdex card ids
+such as `sv03.5-025`. Images and photos stay in the git-ignored `data/card-ref/`; see `docs/DATASET.md`.
+
+```powershell
+python -m venv .venv; .\.venv\Scripts\python.exe -m pip install -r requirements-dataset.txt
+.\.venv\Scripts\python.exe src\build_reference_set.py   # card data + one image per card -> manifest.csv
+.\.venv\Scripts\python.exe src\augment.py               # phone-like variants of each card
+.\.venv\Scripts\python.exe src\check_photos.py          # check, clean and val/test-split real phone photos
+.\.venv\Scripts\python.exe -m pytest tests              # no network needed
+```
+Sets, seeds and paths are in `config/dataset.yaml`. `CARD_API_BASE_URL` overrides the API URL.
+
 Trains an image classifier (ResNet, PyTorch) on a custom dataset so the app can identify scanned objects.
 
 ## Setup
