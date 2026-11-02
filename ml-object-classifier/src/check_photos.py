@@ -12,7 +12,8 @@ Expected layout under data_root:
    (shorter side < 224 px) photos are rejected and listed in photos_report.csv.
 3. Split by card into val and test with a fixed seed, so no card is in both.
    Real photos are only for measuring the model, never for training:
-     photos_clean/val/<card_id>/...   photos_clean/test/<card_id>/...   splits.csv
+     photos_clean/val/<card_id>/...   photos_clean/test/<card_id>/...
+     val.csv, test.csv (path, card_id) and splits.csv (card_id, split)
 """
 import argparse
 import csv
@@ -100,12 +101,20 @@ def check_photos(data_root, val_ratio=0.5, seed=42, min_side=224, max_side=1024)
         kept_by_card.setdefault(card_id, []).append((p, im, rel))
 
     splits = _split(kept_by_card, val_ratio, seed)
-    for card_id, items in kept_by_card.items():
+    split_rows = {"val": [], "test": []}
+    for card_id, items in sorted(kept_by_card.items()):
         for p, im, rel in items:
-            out = out_root / splits[card_id] / card_id / (p.stem + ".jpg")
+            split = splits[card_id]
+            out = out_root / split / card_id / (p.stem + ".jpg")
             out.parent.mkdir(parents=True, exist_ok=True)
             im.save(out, "JPEG", quality=92)  # a new image: no EXIF, GPS or ICC carried over
-            rows.append([rel, card_id, "kept", splits[card_id]])
+            rows.append([rel, card_id, "kept", split])
+            split_rows[split].append([out.relative_to(root).as_posix(), card_id])
+    for split, items in split_rows.items():
+        with open(root / f"{split}.csv", "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f, lineterminator="\n")
+            w.writerow(["path", "card_id"])
+            w.writerows(items)
     for split in ("val", "test"):
         (out_root / split).mkdir(parents=True, exist_ok=True)
 

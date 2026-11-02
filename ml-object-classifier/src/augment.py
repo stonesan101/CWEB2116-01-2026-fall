@@ -6,6 +6,8 @@ TCGdex images are clean flat scans. Each variant puts the card on a random
 background with perspective tilt, rotation (up to 15 degrees), brightness,
 contrast and color shifts, glare and blur, then saves it as JPEG:
   augmented/<card_id>/<card_id>_augNN.jpg
+and train.csv (path, card_id) listing every reference and augmented image:
+the training split. Real phone photos are val/test only (check_photos.py).
 
 The output depends only on the seed and the card id, so re-running with the
 same seed writes byte-identical files.
@@ -89,7 +91,7 @@ def augment(data_root, variants, seed):
         card_ids = [row["card_id"] for row in csv.DictReader(f)]
 
     out_root = root / "augmented"
-    written, missing = 0, []
+    written, missing, train = 0, [], []
     for card_id in card_ids:
         src = root / "reference" / f"{card_id}.png"
         out_dir = out_root / card_id
@@ -100,12 +102,21 @@ def augment(data_root, variants, seed):
             continue
         rng = np.random.default_rng([seed, zlib.crc32(card_id.encode())])
         out_dir.mkdir(parents=True)
+        train.append([f"reference/{card_id}.png", card_id])
         with Image.open(src) as card:
             card.load()
             for k in range(variants):
                 image, quality = _variant(card, rng)
-                image.save(out_dir / f"{card_id}_aug{k:02d}.jpg", "JPEG", quality=quality)
+                name = f"{card_id}_aug{k:02d}.jpg"
+                image.save(out_dir / name, "JPEG", quality=quality)
+                train.append([f"augmented/{card_id}/{name}", card_id])
                 written += 1
+
+    # Training split: reference + augmented images. Real photos go to val/test only.
+    with open(root / "train.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(["path", "card_id"])
+        w.writerows(train)
     return {"written": written, "missing": missing}
 
 

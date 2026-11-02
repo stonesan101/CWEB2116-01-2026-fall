@@ -19,6 +19,23 @@ Numbers below come from the run on 2026-11-02 (`data/card-ref/summary.json`). Re
 
 Add sets in `config/dataset.yaml` under `sets:`.
 
+## Classes
+One class per card: the label is the TCGdex card id (for example `sv03.5-025` is Pikachu), so set 151 gives 207 classes. The full list with names, numbers and rarities is in `manifest.csv`. The classes were chosen as every card in the sets listed above.
+
+## Splits
+| Split | File | Contents |
+|---|---|---|
+| Train | `train.csv` | 207 reference images + 1,035 augmented = 1,242 images (`augment.py`) |
+| Validation | `val.csv` | Cleaned real phone photos, for half the photographed cards (`check_photos.py`) |
+| Test | `test.csv` | Cleaned real phone photos, for the other half of the cards |
+
+Each row is `path,card_id`, with the path relative to `data/card-ref/`. Photos are split by card, so a card's photos are never in both val and test. Real photos are never in train.
+
+## Approval
+- Approved by: TODO (instructor)
+- Date: TODO
+- What was approved: using TCGdex card data and images, downloaded locally and not redistributed, together with team phone photos of cards, for this course project.
+
 ## Counts
 | Item | Count |
 |---|---|
@@ -49,7 +66,11 @@ Not collected yet. The target is at least 30 different physical cards from the s
 Pokémon card images and text are © Nintendo / Creatures / GAME FREAK / The Pokémon Company. They are downloaded only for this CWEB 2116 course project. They are not committed to Git, are not redistributed and are not shared outside the team. TCGdex is a community project and is not affiliated with The Pokémon Company.
 
 ## Privacy
-Card images contain no personal data. Phone photos must show only the card: no faces, hands with rings or IDs, screens or addresses. All EXIF/GPS metadata is removed by `check_photos.py`.
+- Card images from TCGdex contain no personal data.
+- Phone photos must show only the card. No people or faces, IDs or documents, screens, addresses, names, or hands with rings or tattoos.
+- Every photo is reviewed by hand before it goes into `photos/`. A photo that breaks a rule is deleted, not cropped.
+- `check_photos.py` removes all EXIF/GPS metadata, including location and phone details.
+- Photos are never committed to Git or posted on issues.
 
 ## Known limitations
 - Only one set (207 cards), so the model can only recognize cards from Scarlet & Violet 151.
