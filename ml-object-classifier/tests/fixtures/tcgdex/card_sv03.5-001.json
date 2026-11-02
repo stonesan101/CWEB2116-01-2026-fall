@@ -1,0 +1,59 @@
+{
+ "category": "Pokemon",
+ "id": "sv03.5-001",
+ "illustrator": "Yuu Nishida",
+ "image": "https://assets.tcgdex.net/en/sv/sv03.5/001",
+ "localId": "001",
+ "name": "Bulbasaur",
+ "rarity": "Common",
+ "set": {
+  "cardCount": {
+   "official": 165,
+   "total": 207
+  },
+  "id": "sv03.5",
+  "logo": "https://assets.tcgdex.net/en/sv/sv03.5/logo",
+  "name": "151",
+  "symbol": "https://assets.tcgdex.net/univ/sv/sv03.5/symbol"
+ },
+ "variants": {
+  "firstEdition": false,
+  "holo": false,
+  "normal": true,
+  "reverse": true,
+  "wPromo": false
+ },
+ "dexId": [
+  1
+ ],
+ "hp": 70,
+ "types": [
+  "Grass"
+ ],
+ "description": "While it is young, it uses the nutrients that are stored in the seed on its back in order to grow.",
+ "stage": "Basic",
+ "attacks": [
+  {
+   "cost": [
+    "Grass",
+    "Colorless"
+   ],
+   "name": "Leech Seed",
+   "effect": "Heal 20 damage from this Pokémon.",
+   "damage": 20
+  }
+ ],
+ "weaknesses": [
+  {
+   "type": "Fire",
+   "value": "×2"
+  }
+ ],
+ "retreat": 2,
+ "regulationMark": "G",
+ "legal": {
+  "standard": false,
+  "expanded": true
+ },
+ "updated": "2026-08-14T19:11:56+01:00"
+}
