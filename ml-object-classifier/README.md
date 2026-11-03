@@ -13,6 +13,42 @@ python -m venv .venv; .\.venv\Scripts\python.exe -m pip install -r requirements-
 ```
 Sets, seeds and paths are in `config/dataset.yaml`. `CARD_API_BASE_URL` overrides the API URL.
 
+## Card matcher (Story #47)
+Identifies a card by **matching**, not by a fixed classifier. A ResNet-18 backbone (ImageNet weights, fine-tuned on the
+#17 training images) turns an image into an L2-normalised embedding. A photo gets the card whose reference/augmented
+images are most similar. Below the validation-picked threshold, the answer is `unknown`. Adding a set means
+rebuilding the #17 dataset and re-running this script, with no code changes.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-dataset.txt
+$env:MODEL_ARTIFACT_DIR="C:\ml-artifacts\models"; $env:RESULTS_DIR="C:\ml-artifacts\results"
+.\.venv\Scripts\python.exe src\train_matcher.py                       # config: card_matcher section of config/training.yaml
+.\.venv\Scripts\python.exe src\predict_card.py --model-dir C:\ml-artifacts\models\card-matcher-v0.2.0 --image photo.jpg
+```
+Outputs in `<MODEL_ARTIFACT_DIR>/<version>/` are `backbone.pt`, `backbone.onnx`, `index.npy`, `labels.json` and
+`matcher.json` (image size, threshold, normalisation). Results go to `<RESULTS_DIR>/<version>/training_results.json`.
+The script refuses to overwrite an existing version unless `--overwrite` is passed.
+
+**When the real phone photos arrive:** put them in `data/card-ref/photos/` and run `src\check_photos.py` (#17). Then
+bump `model_version` and re-run `train_matcher.py`. It picks up `val.csv` / `test.csv` automatically, and the results
+switch from `"eval_source": "synthetic"` to `"real_photos"`.
+
+### Completion report: card-matcher-v0.2.0 (2026-11-03)
+| Field | Value |
+|---|---|
+| Dataset | tcgdex-ref-v1, set sv03.5, 207 cards (manifest `0b160f36…ce999`) |
+| Eval source | **synthetic**: no phone photos yet, so 1 held-out augmented image per card for val and 1 for test |
+| Images | 828 train, 207 val, 207 test |
+| Backbone | resnet18, ImageNet weights, fine-tuned 8 epochs (lr 1e-4), image size 224, seed 42 |
+| Fine-tune accuracy | 0.0097 → 0.9976 over 8 epochs (loss 5.41 → 0.85) |
+| Val top-1 / top-5 | 1.000 / 1.000 (without fine-tuning: 0.556 / 0.749) |
+| Test top-1 / top-5 | 1.000 / 1.000 (without fine-tuning: 0.493 / 0.720) |
+| Unknown threshold | 0.8878 (5th percentile of correct validation scores) |
+| Run time | 280 s, CPU |
+| Model SHA-256 | `77bf8d6210ae244469c7428aff283bb038e23aca352a3aaa9ee284643fe9148c` |
+| Location | `C:\ml-artifacts\models\card-matcher-v0.2.0\`, results in `C:\ml-artifacts\results\card-matcher-v0.2.0\` |
+| Known limitations | The synthetic val/test images come from the same augmenter as training, so 100% is an upper bound, not real-world accuracy. Re-run with real photos for the real number. One set only. |
+
 Trains an image classifier (ResNet, PyTorch) on a custom dataset so the app can identify scanned objects.
 
 ## Setup
