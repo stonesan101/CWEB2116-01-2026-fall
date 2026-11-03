@@ -1,0 +1,373 @@
+"""Story #47: train the card-recognition model (embedding + nearest reference) on the #17 dataset.
+
+Runs on CPU with a tiny generated dataset (4 cards), pretrained: false and no network.
+"""
+import csv
+import json
+import logging
+import re
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image, ImageDraw, ImageEnhance
+
+torch = pytest.importorskip("torch")
+
+ROOT = Path(__file__).resolve().parents[1]
+CARDS = {"tst-001": "Alpha", "tst-002": "Beta", "tst-003": "Gamma", "tst-004": "Delta"}
+PALETTE = {"tst-001": ((200, 40, 40), (250, 230, 60)), "tst-002": ((30, 90, 200), (240, 240, 240)),
+           "tst-003": ((40, 160, 70), (20, 20, 20)), "tst-004": ((150, 60, 170), (250, 150, 30))}
+
+
+def card_image(card_id, variant=0):
+    """A distinct pattern per card; variants are slightly shifted and brightened."""
+    bg, fg = PALETTE[card_id]
+    im = Image.new("RGB", (120, 168), bg)
+    d = ImageDraw.Draw(im)
+    k = int(card_id[-1])
+    for i in range(0, 168, 12 * k):
+        d.rectangle((0, i, 120, i + 5 * k), fill=fg)
+    d.ellipse((10 * k, 20, 10 * k + 40, 60), fill=fg)
+    if variant:
+        im = im.rotate(3 * variant, fillcolor=bg)
+        im = ImageEnhance.Brightness(im).enhance(1 + 0.05 * variant)
+    return im
+
+
+def write_csv(path, header, rows):
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(header)
+        w.writerows(rows)
+
+
+@pytest.fixture
+def data_root(tmp_path):
+    """Layout produced by #17: manifest, reference, augmented, photos_clean and split CSVs."""
+    root = tmp_path / "card-ref"
+    train, val, test = [], [], []
+    root.mkdir(parents=True)
+    write_csv(root / "manifest.csv",
+              ["card_id", "name", "set_id", "set_name", "number", "rarity", "source_url", "sha256", "width", "height"],
+              [[cid, name, "tst", "Test", cid[-3:], "Common", "", "", 120, 168] for cid, name in CARDS.items()])
+    for cid in CARDS:
+        (root / "reference").mkdir(exist_ok=True)
+        card_image(cid).save(root / "reference" / f"{cid}.png")
+        train.append([f"reference/{cid}.png", cid])
+        aug = root / "augmented" / cid
+        aug.mkdir(parents=True)
+        for k in range(3):
+            card_image(cid, k + 1).save(aug / f"{cid}_aug{k:02d}.jpg", quality=95)
+            train.append([f"augmented/{cid}/{cid}_aug{k:02d}.jpg", cid])
+    for split, rows, variant in (("val", val, 4), ("test", test, 5)):
+        for cid in CARDS:
+            folder = root / "photos_clean" / split / cid
+            folder.mkdir(parents=True)
+            card_image(cid, variant).save(folder / "es_pixel7_001.jpg", quality=90)
+            rows.append([f"photos_clean/{split}/{cid}/es_pixel7_001.jpg", cid])
+    write_csv(root / "train.csv", ["path", "card_id"], train)
+    write_csv(root / "val.csv", ["path", "card_id"], val)
+    write_csv(root / "test.csv", ["path", "card_id"], test)
+    return root
+
+
+@pytest.fixture
+def cfg(data_root, tmp_path, monkeypatch):
+    monkeypatch.setenv("MODEL_ARTIFACT_DIR", str(tmp_path / "artifacts" / "models"))
+    monkeypatch.setenv("RESULTS_DIR", str(tmp_path / "artifacts" / "results"))
+    return {
+        "model_version": "card-matcher-test",
+        "dataset_version": "tcgdex-ref-test",
+        "data_root": data_root,
+        "architecture": "resnet18",
+        "pretrained": False,
+        "image_size": 64,
+        "batch_size": 8,
+        "seed": 42,
+        "threshold": None,
+        "threshold_percentile": 5,
+        "export_onnx": True,
+    }
+
+
+@pytest.fixture
+def trained(cfg):
+    from train_matcher import train
+
+    return train(cfg)
+
+
+def model_dir(tmp_path, version="card-matcher-test"):
+    return tmp_path / "artifacts" / "models" / version
+
+
+def results_file(tmp_path, version="card-matcher-test"):
+    return tmp_path / "artifacts" / "results" / version / "training_results.json"
+
+
+# 1. Reads train/val/test.csv; labels are card ids, names from the manifest
+
+def test_reads_split_csvs_with_card_ids_and_names(data_root):
+    from card_matcher import load_dataset
+
+    ds = load_dataset(data_root)
+
+    assert len(ds.splits["train"]) == 16
+    assert len(ds.splits["val"]) == 4 and len(ds.splits["test"]) == 4
+    path, card_id = ds.splits["train"][0]
+    assert path == data_root / "reference" / "tst-001.png"
+    assert card_id == "tst-001"
+    assert ds.names == CARDS
+    assert ds.eval_source == "real_photos"
+
+
+# 2. Bad data stops the run before any training
+
+def test_missing_train_csv_errors(data_root):
+    from card_matcher import DatasetError, load_dataset
+
+    (data_root / "train.csv").unlink()
+    with pytest.raises(DatasetError, match="train.csv"):
+        load_dataset(data_root)
+
+
+def test_empty_train_csv_errors(data_root):
+    from card_matcher import DatasetError, load_dataset
+
+    write_csv(data_root / "train.csv", ["path", "card_id"], [])
+    with pytest.raises(DatasetError, match="train.csv has no rows"):
+        load_dataset(data_root)
+
+
+def test_missing_image_path_errors(data_root):
+    from card_matcher import DatasetError, load_dataset
+
+    (data_root / "reference" / "tst-002.png").unlink()
+    with pytest.raises(DatasetError, match="reference/tst-002.png"):
+        load_dataset(data_root)
+
+
+def test_unknown_card_id_errors(data_root):
+    from card_matcher import DatasetError, load_dataset
+
+    with open(data_root / "val.csv", "a", newline="", encoding="utf-8") as f:
+        f.write("photos_clean/val/tst-001/es_pixel7_001.jpg,tst-999\n")
+    with pytest.raises(DatasetError, match="tst-999"):
+        load_dataset(data_root)
+
+
+def test_bad_data_creates_no_model(cfg, data_root, tmp_path):
+    from card_matcher import DatasetError
+    from train_matcher import train
+
+    (data_root / "train.csv").unlink()
+    with pytest.raises(DatasetError):
+        train(cfg)
+    assert not model_dir(tmp_path).exists()
+
+
+# 3. Held-out augmented fallback when val/test are empty
+
+def test_empty_val_and_test_fall_back_to_held_out_variants(data_root):
+    from card_matcher import load_dataset
+
+    write_csv(data_root / "val.csv", ["path", "card_id"], [])
+    (data_root / "test.csv").unlink()
+
+    ds = load_dataset(data_root)
+
+    assert ds.eval_source == "synthetic"
+    val = {(p.name, c) for p, c in ds.splits["val"]}
+    test = {(p.name, c) for p, c in ds.splits["test"]}
+    assert val == {(f"{c}_aug02.jpg", c) for c in CARDS}
+    assert test == {(f"{c}_aug01.jpg", c) for c in CARDS}
+    train_names = {p.name for p, _ in ds.splits["train"]}
+    assert not train_names & {n for n, _ in val | test}
+    assert {f"{c}.png" for c in CARDS} <= train_names
+
+
+def test_real_photos_used_when_present(trained):
+    assert trained["eval_source"] == "real_photos"
+
+
+# 4. L2-normalised embedding index saved with labels
+
+def test_index_embeddings_are_l2_normalised_and_match_labels(trained, tmp_path):
+    out = model_dir(tmp_path)
+    index = np.load(out / "index.npy")
+    labels = json.loads((out / "labels.json").read_text(encoding="utf-8"))
+
+    assert index.shape[0] == len(labels["card_ids"]) == 16
+    assert np.allclose(np.linalg.norm(index, axis=1), 1.0, atol=1e-5)
+    assert labels["names"] == CARDS
+
+
+# 5. Top 5 predictions with names and scores; unknown below the threshold
+
+def test_predict_returns_top5_with_names_and_scores(trained, tmp_path, data_root):
+    from card_matcher import CardPredictor
+
+    predictor = CardPredictor.load(model_dir(tmp_path))
+    result = predictor.predict(data_root / "photos_clean" / "test" / "tst-003" / "es_pixel7_001.jpg")
+
+    assert len(result["top"]) == 4  # only 4 cards exist; top 5 caps at the card count
+    assert [set(t) for t in result["top"]] == [{"card_id", "name", "score"}] * 4
+    scores = [t["score"] for t in result["top"]]
+    assert scores == sorted(scores, reverse=True)
+    assert len({t["card_id"] for t in result["top"]}) == 4
+    assert result["card_id"] == result["top"][0]["card_id"]
+    assert result["top"][0]["name"] == CARDS[result["card_id"]]
+
+
+def test_low_score_returns_unknown(trained, tmp_path, data_root):
+    from card_matcher import CardPredictor
+
+    predictor = CardPredictor.load(model_dir(tmp_path))
+    predictor.threshold = 1.01  # nothing can reach this
+
+    result = predictor.predict(data_root / "reference" / "tst-001.png")
+
+    assert result["card_id"] == "unknown"
+    assert result["top"]  # candidates are still returned
+
+
+# 6. Same image gives the same prediction
+
+def test_same_image_same_prediction(trained, tmp_path, data_root):
+    from card_matcher import CardPredictor
+
+    image = data_root / "photos_clean" / "val" / "tst-002" / "es_pixel7_001.jpg"
+    first = CardPredictor.load(model_dir(tmp_path)).predict(image)
+    second = CardPredictor.load(model_dir(tmp_path)).predict(image)
+
+    assert first == second
+
+
+# 7. Top-1/top-5 on val, threshold picked on val, test scored once
+
+def test_evaluate_top1_top5():
+    from card_matcher import CardIndex, evaluate
+
+    index = CardIndex(np.eye(3, dtype=np.float32), ["a", "b", "c"], {"a": "A", "b": "B", "c": "C"})
+    queries = np.array([[1, 0, 0], [0, 0.9, 0.1], [0.8, 0.6, 0]], dtype=np.float32)
+    queries /= np.linalg.norm(queries, axis=1, keepdims=True)
+
+    metrics = evaluate(index, queries, ["a", "b", "b"], k=2)
+
+    assert metrics["top1"] == pytest.approx(2 / 3)
+    assert metrics["top5"] == pytest.approx(1.0)
+    assert metrics["misses"] == [{"card_id": "b", "predicted": "a"}]
+    assert len(metrics["correct_scores"]) == 2
+
+
+def test_threshold_picked_from_val_and_test_scored_once(cfg, monkeypatch):
+    import card_matcher
+    import train_matcher
+
+    calls = []
+    real = card_matcher.evaluate
+
+    def spy(index, queries, labels, k=5):
+        calls.append(len(labels))
+        return real(index, queries, labels, k)
+
+    monkeypatch.setattr(train_matcher, "evaluate", spy)
+    results = train_matcher.train(cfg)
+
+    assert calls == [4, 4]  # val once, then test once
+    assert 0 < results["threshold"] <= 1
+    assert results["threshold_source"] == "validation p5"
+
+
+# 8. training_results.json fields
+
+def test_results_json_fields(trained, tmp_path):
+    saved = json.loads(results_file(tmp_path).read_text(encoding="utf-8"))
+
+    for key in ("model_version", "dataset_version", "manifest_sha256", "eval_source", "card_count",
+                "image_counts", "val_top1", "val_top5", "test_top1", "test_top5", "threshold",
+                "test_misses", "training_seconds", "model_sha256", "timestamp"):
+        assert key in saved, key
+    assert saved["model_version"] == "card-matcher-test"
+    assert saved["card_count"] == 4
+    assert saved["image_counts"] == {"train": 16, "val": 4, "test": 4}
+    assert saved == trained
+
+
+# 9. Version from config; no overwrite without --overwrite
+
+def test_refuses_overwrite_without_flag(trained, cfg):
+    from train_matcher import VersionExists, train
+
+    with pytest.raises(VersionExists, match="card-matcher-test"):
+        train(cfg)
+
+
+def test_overwrite_flag_replaces(trained, cfg, tmp_path):
+    from train_matcher import main
+
+    cfg_file = tmp_path / "training.yaml"
+    import yaml
+    cfg_file.write_text(yaml.safe_dump({"card_matcher": {**cfg, "data_root": str(cfg["data_root"])}}), encoding="utf-8")
+
+    assert main(["--config", str(cfg_file)]) == 1
+    assert main(["--config", str(cfg_file), "--overwrite"]) == 0
+
+
+# 10. Artifacts under MODEL_ARTIFACT_DIR / RESULTS_DIR with SHA-256; weights_only load
+
+def test_artifacts_under_env_dirs_with_sha256(trained, tmp_path):
+    import hashlib
+
+    out = model_dir(tmp_path)
+    assert {"backbone.pt", "index.npy", "labels.json", "matcher.json"} <= {p.name for p in out.iterdir()}
+    assert trained["model_sha256"] == hashlib.sha256((out / "backbone.pt").read_bytes()).hexdigest()
+    assert results_file(tmp_path).exists()
+
+
+def test_model_loads_weights_only(trained, tmp_path, monkeypatch):
+    import card_matcher
+
+    seen = []
+    real = torch.load
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs.get("weights_only"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(card_matcher.torch, "load", spy)
+    card_matcher.CardPredictor.load(model_dir(tmp_path))
+
+    assert seen == [True]
+
+
+# 11. ONNX export next to index.npy and labels.json
+
+def test_onnx_exported_next_to_index(trained, tmp_path):
+    pytest.importorskip("onnx")
+    out = model_dir(tmp_path)
+    assert (out / "backbone.onnx").exists()
+    meta = json.loads((out / "matcher.json").read_text(encoding="utf-8"))
+    assert meta["image_size"] == 64
+    assert meta["onnx"] == "backbone.onnx"
+
+
+# 12. No credentials; logs have no absolute paths
+
+def test_no_credentials_in_matcher_code_or_config():
+    pattern = re.compile(r"(api[_-]?key|secret|password|token)\s*[:=]\s*['\"][^'\"]+", re.IGNORECASE)
+    files = [ROOT / "src" / "card_matcher.py", ROOT / "src" / "train_matcher.py",
+             ROOT / "src" / "predict_card.py", ROOT / "config" / "training.yaml"]
+    for f in files:
+        assert not pattern.search(f.read_text(encoding="utf-8")), f.name
+
+
+def test_logs_have_no_absolute_paths(cfg, tmp_path, caplog):
+    from train_matcher import train
+
+    with caplog.at_level(logging.INFO):
+        train(cfg)
+
+    assert caplog.text
+    assert str(tmp_path) not in caplog.text
