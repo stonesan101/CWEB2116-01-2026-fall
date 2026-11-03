@@ -87,6 +87,7 @@ def cfg(data_root, tmp_path, monkeypatch):
         "seed": 42,
         "threshold": None,
         "threshold_percentile": 5,
+        "fine_tune_epochs": 0,
         "export_onnx": True,
     }
 
@@ -209,6 +210,7 @@ def test_predict_returns_top5_with_names_and_scores(trained, tmp_path, data_root
     from card_matcher import CardPredictor
 
     predictor = CardPredictor.load(model_dir(tmp_path))
+    predictor.threshold = 0.0  # random-init weights in tests: check the shape, not the confidence
     result = predictor.predict(data_root / "photos_clean" / "test" / "tst-003" / "es_pixel7_001.jpg")
 
     assert len(result["top"]) == 4  # only 4 cards exist; top 5 caps at the card count
@@ -278,6 +280,30 @@ def test_threshold_picked_from_val_and_test_scored_once(cfg, monkeypatch):
     assert calls == [4, 4]  # val once, then test once
     assert 0 < results["threshold"] <= 1
     assert results["threshold_source"] == "validation p5"
+
+
+# Optional fine-tuning (Expected Behavior): train the backbone on the augmented images first
+
+def test_fine_tune_changes_backbone_and_is_recorded(cfg, tmp_path):
+    from train_matcher import train
+
+    plain = train({**cfg, "model_version": "plain"})
+    tuned = train({**cfg, "model_version": "tuned", "fine_tune_epochs": 2})
+
+    assert plain["fine_tune_epochs"] == 0 and plain["fine_tune_history"] == []
+    assert tuned["fine_tune_epochs"] == 2
+    assert [set(h) for h in tuned["fine_tune_history"]] == [{"epoch", "loss", "accuracy"}] * 2
+    assert tuned["model_sha256"] != plain["model_sha256"]
+    assert not (model_dir(tmp_path, "tuned") / "head.pt").exists()  # only the backbone is shipped
+
+
+def test_fine_tune_is_reproducible(cfg):
+    from train_matcher import train
+
+    first = train({**cfg, "model_version": "a", "fine_tune_epochs": 1})
+    second = train({**cfg, "model_version": "b", "fine_tune_epochs": 1})
+
+    assert first["fine_tune_history"] == second["fine_tune_history"]
 
 
 # 8. training_results.json fields
