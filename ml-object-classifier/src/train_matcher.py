@@ -110,14 +110,16 @@ def train(cfg, overwrite=False):
     if cfg.get("threshold") is not None:
         threshold, threshold_source = float(cfg["threshold"]), "config"
     else:
-        pct = cfg.get("threshold_percentile", 5)
-        threshold, threshold_source = pick_threshold(val["correct_scores"], pct), f"validation p{pct}"
+        threshold, threshold_source = pick_threshold(val["correct_scores"], val["wrong_scores"],
+                                                     cfg.get("threshold_percentile", 5))
     log.info("Validation: top-1 %.4f, top-5 %.4f, threshold %.4f (%s)",
              val["top1"], val["top5"], threshold, threshold_source)
 
     test_emb, test_labels = embed_split("test")
     test = evaluate(index, test_emb, test_labels)
-    log.info("Test: top-1 %.4f, top-5 %.4f", test["top1"], test["top5"])
+    unknown = sum(s < threshold for s in test["correct_scores"])
+    log.info("Test: top-1 %.4f, top-5 %.4f, %d correct matches below the threshold",
+             test["top1"], test["top5"], unknown)
 
     for folder in (model_dir, results_dir):
         if folder.exists():
@@ -153,6 +155,7 @@ def train(cfg, overwrite=False):
         "threshold": round(threshold, 6),
         "threshold_source": threshold_source,
         "test_misses": test["misses"],
+        "test_correct_but_unknown": unknown,
         "training_seconds": round(time.time() - start, 1),
         "model_sha256": _sha256(model_dir / "backbone.pt"),
         "index_sha256": _sha256(model_dir / "index.npy"),

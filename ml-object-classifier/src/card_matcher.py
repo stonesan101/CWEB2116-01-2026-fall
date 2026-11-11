@@ -221,12 +221,14 @@ class CardIndex:
 
 
 def evaluate(index, queries, labels, k=5):
-    """Top-1 / top-k accuracy, the misses, and the top-1 scores of correct matches."""
+    """Top-1 / top-k accuracy, the misses, the top-1 scores of correct matches,
+    and the best score any wrong card reached for each query."""
     results = index.search(queries, k)
     top1 = topk = 0
-    misses, correct_scores = [], []
+    misses, correct_scores, wrong_scores = [], [], []
     for label, ranked in zip(labels, results):
         best, score = ranked[0]
+        wrong_scores.append(next((s for c, s in ranked if c != label), 0.0))
         if best == label:
             top1 += 1
             correct_scores.append(score)
@@ -234,14 +236,21 @@ def evaluate(index, queries, labels, k=5):
             misses.append({"card_id": label, "predicted": best})
         topk += label in [c for c, _ in ranked]
     n = len(labels)
-    return {"top1": top1 / n, "top5": topk / n, "misses": misses, "correct_scores": correct_scores}
+    return {"top1": top1 / n, "top5": topk / n, "misses": misses,
+            "correct_scores": correct_scores, "wrong_scores": wrong_scores}
 
 
-def pick_threshold(correct_scores, percentile):
-    """A score that the given percentage of correct validation matches fall below."""
+def pick_threshold(correct_scores, wrong_scores, percentile):
+    """The "unknown" cut-off from validation, as (threshold, source).
+
+    If every correct match scored above every wrong card, the threshold sits halfway
+    in that gap. Otherwise it is the score that `percentile`% of correct matches fall below.
+    """
     if not correct_scores:
-        return 0.0
-    return float(np.percentile(correct_scores, percentile))
+        return 0.0, f"validation p{percentile}"
+    if wrong_scores and min(correct_scores) > max(wrong_scores):
+        return (min(correct_scores) + max(wrong_scores)) / 2, "validation margin"
+    return float(np.percentile(correct_scores, percentile)), f"validation p{percentile}"
 
 
 class CardPredictor:
