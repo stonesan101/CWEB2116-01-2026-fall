@@ -261,6 +261,25 @@ def test_evaluate_top1_top5():
     assert metrics["top5"] == pytest.approx(1.0)
     assert metrics["misses"] == [{"card_id": "b", "predicted": "a"}]
     assert len(metrics["correct_scores"]) == 2
+    # best score of any wrong card, per query
+    assert metrics["wrong_scores"] == pytest.approx([0.0, 0.1104, 0.8], abs=1e-3)
+
+
+def test_threshold_sits_in_the_gap_between_right_and_wrong_scores():
+    from card_matcher import pick_threshold
+
+    # Real photos score lower than synthetic ones: a percentile of correct scores alone
+    # sits at the very bottom of a tiny val set and rejects good matches.
+    assert pick_threshold([0.92, 0.95, 0.97], [0.80, 0.84], 5) == (pytest.approx(0.88), "validation margin")
+
+
+def test_threshold_falls_back_to_percentile_when_scores_overlap():
+    from card_matcher import pick_threshold
+
+    threshold, source = pick_threshold([0.7, 0.9], [0.8], 5)
+    assert threshold == pytest.approx(0.71)
+    assert source == "validation p5"
+    assert pick_threshold([], [0.5], 5) == (0.0, "validation p5")
 
 
 def test_threshold_picked_from_val_and_test_scored_once(cfg, monkeypatch):
@@ -279,7 +298,7 @@ def test_threshold_picked_from_val_and_test_scored_once(cfg, monkeypatch):
 
     assert calls == [4, 4]  # val once, then test once
     assert 0 < results["threshold"] <= 1
-    assert results["threshold_source"] == "validation p5"
+    assert results["threshold_source"] in {"validation margin", "validation p5"}
 
 
 # Optional fine-tuning (Expected Behavior): train the backbone on the augmented images first
