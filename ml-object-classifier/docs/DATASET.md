@@ -45,16 +45,48 @@ Each row is `path,card_id`, with the path relative to `data/card-ref/`. Photos a
 | Augmented images (`augmented/<card_id>/`, 5 per card) | 1,035 |
 
 ## Real phone photos
-Not collected yet. The target is at least 30 different physical cards from the sets above, with at least 3 photos each, taken by at least 2 people on at least 2 phones.
+First batch, collected 2026-11-11: **30 cards, 1 photo each** (photographer `es`, phone `phone1`, 2268×4032). The cards were chosen evenly across set 151 to cover every rarity (see the checklist in `Pictures\Poki card photo set`). The photos were taken from the print sheet on a monitor, at varied angles and with some cards partly cut off.
+
+`check_photos.py` kept 30 and rejected 0. It split the photos by card into 15 val and 15 test (`photos.seed: 42`).
+
+**Still short of the target:** at least 3 photos per card, by at least 2 people on at least 2 phones, preferably of physical or printed cards rather than a screen. Add new photos as `<initials>_<phone>_002.jpg` and so on, then re-run `check_photos.py`.
 
 - Layout: `data/card-ref/photos/<card_id>/<initials>_<phone>_<nnn>.jpg`, for example `photos/sv03.5-025/es_pixel7_001.jpg`.
 - `src/check_photos.py` rejects unknown card ids and bad names, strips EXIF/GPS, and drops corrupt, duplicate and too-small photos. It then splits the photos by card into `val` and `test`.
 - Real photos are never used for training.
 
-| Card id | Photos | Photographers / phones | Split |
+| Card id | Photos | Photographer / phone | Split |
 |---|---|---|---|
-| TODO after collection | | | |
-
+| sv03.5-001 | 1 | es / phone1 | test |
+| sv03.5-008 | 1 | es / phone1 | test |
+| sv03.5-015 | 1 | es / phone1 | test |
+| sv03.5-022 | 1 | es / phone1 | test |
+| sv03.5-029 | 1 | es / phone1 | test |
+| sv03.5-037 | 1 | es / phone1 | val |
+| sv03.5-044 | 1 | es / phone1 | val |
+| sv03.5-051 | 1 | es / phone1 | test |
+| sv03.5-058 | 1 | es / phone1 | test |
+| sv03.5-065 | 1 | es / phone1 | val |
+| sv03.5-072 | 1 | es / phone1 | val |
+| sv03.5-079 | 1 | es / phone1 | val |
+| sv03.5-086 | 1 | es / phone1 | val |
+| sv03.5-093 | 1 | es / phone1 | test |
+| sv03.5-100 | 1 | es / phone1 | val |
+| sv03.5-108 | 1 | es / phone1 | val |
+| sv03.5-115 | 1 | es / phone1 | val |
+| sv03.5-122 | 1 | es / phone1 | test |
+| sv03.5-129 | 1 | es / phone1 | test |
+| sv03.5-136 | 1 | es / phone1 | val |
+| sv03.5-143 | 1 | es / phone1 | test |
+| sv03.5-150 | 1 | es / phone1 | val |
+| sv03.5-157 | 1 | es / phone1 | val |
+| sv03.5-164 | 1 | es / phone1 | test |
+| sv03.5-171 | 1 | es / phone1 | test |
+| sv03.5-179 | 1 | es / phone1 | val |
+| sv03.5-186 | 1 | es / phone1 | val |
+| sv03.5-193 | 1 | es / phone1 | test |
+| sv03.5-200 | 1 | es / phone1 | test |
+| sv03.5-207 | 1 | es / phone1 | val |
 ## Seeds
 - Augmentation: `augment.seed: 42` (each card's random stream comes from the seed and its card id).
 - Photo split: `photos.seed: 42`, `photos.val_ratio: 0.5`.
