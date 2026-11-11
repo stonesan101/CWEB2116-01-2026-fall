@@ -33,6 +33,24 @@ The script refuses to overwrite an existing version unless `--overwrite` is pass
 bump `model_version` and re-run `train_matcher.py`. It picks up `val.csv` / `test.csv` automatically, and the results
 switch from `"eval_source": "synthetic"` to `"real_photos"`.
 
+### Completion report: card-matcher-v0.2.1 (2026-11-11), the first real photos
+| Field | Value |
+|---|---|
+| Dataset | tcgdex-ref-v1, set sv03.5, 207 cards (manifest `0b160f36…ce999`) |
+| Eval source | **real_photos**: 30 cards, 1 phone photo each, split by card into 15 val and 15 test (see `docs/DATASET.md`) |
+| Images | 1,242 train (207 reference + 1,035 augmented), 15 val, 15 test |
+| Backbone | resnet18, ImageNet weights, fine-tuned 8 epochs (lr 1e-4), image size 224, seed 42 |
+| Val top-1 / top-5 | 1.000 / 1.000, i.e. 15/15 (without fine-tuning: 0.800 / 0.867) |
+| Test top-1 / top-5 | 1.000 / 1.000, i.e. 15/15 (without fine-tuning: 0.667 / 0.800) |
+| Unknown threshold | 0.8788, halfway between the lowest correct val score (0.92) and the highest wrong-card score (0.84). No correct test photo fell below it. |
+| Run time | 440 s, CPU |
+| Model SHA-256 | `7593e13d783ff5ea7cc7ffc5a1a7e2102b5705054aaa80d4501f1914cc0c2bce` |
+| Location | `C:\ml-artifacts\models\card-matcher-v0.2.1\`, results in `C:\ml-artifacts\results\card-matcher-v0.2.1\` |
+| Known limitations | Only 15 test photos, all by one person on one phone, and taken of a monitor rather than physical cards, so 15/15 carries wide error bars. The model only knows set 151. The threshold was tuned on 15 photos. Collect 3+ photos per card from 2+ people and phones, then re-run as v0.2.2. |
+
+v0.2.1 first used a 5th-percentile threshold (0.928), which returned "unknown" for 8 of the 30 correct matches. The margin
+rule replaced it before the numbers above were recorded.
+
 ### Completion report: card-matcher-v0.2.0 (2026-11-03)
 | Field | Value |
 |---|---|
