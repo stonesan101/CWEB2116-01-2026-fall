@@ -58,7 +58,7 @@ def main(argv=None):
     except (FileNotFoundError, DatasetError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
-    print(json.dumps(result, indent=2, ensure_ascii=False))
+    print(json.dumps(result, indent=2))  # ASCII escapes: names like Nidoran♀ break cp1252 consoles
     return 0
 
 
