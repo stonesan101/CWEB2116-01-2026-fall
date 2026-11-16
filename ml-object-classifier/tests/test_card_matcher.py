@@ -416,3 +416,217 @@ def test_logs_have_no_absolute_paths(cfg, tmp_path, caplog):
 
     assert caplog.text
     assert str(tmp_path) not in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# Story #49: stress set, training-data guard and per-card scoring
+
+def add_stress(root, variants=(6, 7)):
+    rows = []
+    for cid in CARDS:
+        folder = root / "stress" / cid
+        folder.mkdir(parents=True, exist_ok=True)
+        for n, v in enumerate(variants):
+            card_image(cid, v).save(folder / f"{cid}_stress{n:02d}.jpg", quality=90)
+            rows.append([f"stress/{cid}/{cid}_stress{n:02d}.jpg", cid])
+    write_csv(root / "stress.csv", ["path", "card_id"], rows)
+    return rows
+
+
+def append_train(root, rel, card_id):
+    with open(root / "train.csv", "a", newline="", encoding="utf-8") as f:
+        f.write(f"{rel},{card_id}\n")
+
+
+# 49.6 Stress images and real photos are never trained on
+
+@pytest.mark.parametrize("rel", ["photos_clean/val/tst-001/es_pixel7_001.jpg",
+                                 "photos/tst-001/es_pixel7_001.jpg",
+                                 "stress/tst-001/tst-001_stress00.jpg"])
+def test_train_csv_with_photo_or_stress_path_errors(data_root, rel):
+    from card_matcher import DatasetError, load_dataset
+
+    add_stress(data_root)
+    src = data_root / "photos_clean" / "val" / "tst-001" / "es_pixel7_001.jpg"
+    (data_root / rel).parent.mkdir(parents=True, exist_ok=True)
+    if not (data_root / rel).exists():
+        (data_root / rel).write_bytes(src.read_bytes())
+    append_train(data_root, rel, "tst-001")
+
+    with pytest.raises(DatasetError, match="train.csv.*" + re.escape(rel.split("/")[0])):
+        load_dataset(data_root)
+
+
+def test_train_path_also_in_val_errors(data_root):
+    from card_matcher import DatasetError, load_dataset
+
+    # Same file listed in train and val, even though it isn't under photos/.
+    write_csv(data_root / "val.csv", ["path", "card_id"],
+              [["augmented/tst-001/tst-001_aug00.jpg", "tst-001"]])
+
+    with pytest.raises(DatasetError, match="also in val.csv"):
+        load_dataset(data_root)
+
+
+def test_leaked_training_data_creates_no_model(cfg, data_root, tmp_path):
+    from card_matcher import DatasetError
+    from train_matcher import train
+
+    add_stress(data_root)
+    append_train(data_root, "stress/tst-002/tst-002_stress00.jpg", "tst-002")
+
+    with pytest.raises(DatasetError):
+        train(cfg)
+    assert not model_dir(tmp_path).exists()
+
+
+def test_stress_csv_is_loaded_but_not_counted_without_it(data_root):
+    from card_matcher import load_dataset
+
+    assert load_dataset(data_root).stress == []
+    add_stress(data_root)
+    ds = load_dataset(data_root)
+    assert len(ds.stress) == 8
+    assert {c for _, c in ds.stress} == set(CARDS)
+
+
+def test_stress_csv_with_unknown_card_errors(data_root):
+    from card_matcher import DatasetError, load_dataset
+
+    add_stress(data_root)
+    with open(data_root / "stress.csv", "a", newline="", encoding="utf-8") as f:
+        f.write("stress/tst-001/tst-001_stress00.jpg,tst-999\n")
+    with pytest.raises(DatasetError, match="stress.csv.*tst-999"):
+        load_dataset(data_root)
+
+
+# 49.7 Stress set scored after test, per card
+
+def test_stress_scored_after_test(cfg, data_root, monkeypatch):
+    import card_matcher
+    import train_matcher
+
+    add_stress(data_root)
+    order = []
+    real = card_matcher.evaluate
+
+    def spy(index, queries, labels, k=5):
+        order.append(len(labels))
+        return real(index, queries, labels, k)
+
+    monkeypatch.setattr(train_matcher, "evaluate", spy)
+    monkeypatch.setattr(card_matcher, "evaluate", spy)
+    results = train_matcher.train(cfg)
+
+    assert order == [4, 4, 8]  # val, test, then stress
+    assert results["image_counts"]["stress"] == 8
+
+
+def test_stress_results_fields(cfg, data_root, tmp_path):
+    from train_matcher import train
+
+    add_stress(data_root)
+    results = train(cfg)
+    saved = json.loads(results_file(tmp_path).read_text(encoding="utf-8"))
+
+    assert saved == results
+    for key in ("stress_top1", "stress_top5", "stress_unknown_rate", "stress_weak_cards", "stress_confusions"):
+        assert key in results, key
+    assert 0 <= results["stress_top1"] <= results["stress_top5"] <= 1
+    assert 0 <= results["stress_unknown_rate"] <= 1
+    for weak in results["stress_weak_cards"]:
+        assert set(weak) == {"card_id", "name", "accuracy", "images"}
+        assert weak["accuracy"] < 1 and weak["name"] == CARDS[weak["card_id"]]
+
+
+def test_no_stress_fields_without_stress_csv(trained):
+    assert not any(k.startswith("stress_") for k in trained)
+    assert "stress" not in trained["image_counts"]
+
+
+def test_per_card_report_finds_weak_cards_and_confusions():
+    from card_matcher import CardIndex, per_card_report
+
+    # 3 cards on orthogonal axes; queries for B lean toward C.
+    index = CardIndex(np.eye(3, dtype=np.float32), ["A", "B", "C"], {"A": "Alpha", "B": "Beta", "C": "Gamma"})
+    q = np.array([[1, 0, 0], [1, 0, 0], [0, 0.6, 0.8], [0, 0.6, 0.8], [0, 0.9, 0.1], [0, 0, 1]],
+                 dtype=np.float32)
+    q /= np.linalg.norm(q, axis=1, keepdims=True)
+    labels = ["A", "A", "B", "B", "B", "C"]
+
+    report = per_card_report(index, q, labels, threshold=0.95, prefix="stress")
+
+    assert report["stress_top1"] == round(4 / 6, 4)
+    assert report["stress_top5"] == 1.0
+    assert report["stress_weak_cards"] == [{"card_id": "B", "name": "Beta", "accuracy": round(1 / 3, 4),
+                                           "images": 3}]
+    assert report["stress_confusions"][0] == {"card_id": "B", "predicted": "C", "count": 2}
+    # Correct top-1 matches below 0.95: the B query at 0.9/0.1 normalised (~0.994) is above, so 0.
+    assert report["stress_unknown_rate"] == 0.0
+
+
+def test_per_card_report_counts_unknowns():
+    from card_matcher import CardIndex, per_card_report
+
+    index = CardIndex(np.eye(2, dtype=np.float32), ["A", "B"], {"A": "Alpha", "B": "Beta"})
+    q = np.array([[0.8, 0.6], [1, 0]], dtype=np.float32)
+
+    report = per_card_report(index, q, ["A", "A"], threshold=0.9, prefix="test")
+
+    assert report["test_top1"] == 1.0
+    assert report["test_unknown_rate"] == 0.5  # 0.8 < 0.9: the app would say "unknown"
+
+
+# 49.4 Augment profile recorded in the results
+
+def test_results_record_augment_profile(cfg, data_root):
+    from train_matcher import train
+
+    (data_root / "augment.json").write_text(
+        json.dumps({"profile": "phone-v2", "variants_per_card": 20, "seed": 42}), encoding="utf-8")
+
+    results = train(cfg)
+
+    assert results["augment_profile"] == "phone-v2"
+    assert results["variants_per_card"] == 20
+
+
+def test_results_without_augment_json_say_unknown_profile(trained):
+    assert trained["augment_profile"] is None
+    assert trained["variants_per_card"] is None
+
+
+# 49.8 Score an existing model on any split without retraining
+
+def test_evaluate_matcher_matches_training_stress_numbers(cfg, data_root, tmp_path):
+    from evaluate_matcher import evaluate_model
+    from train_matcher import train
+
+    add_stress(data_root)
+    results = train(cfg)
+
+    scored = evaluate_model(model_dir(tmp_path), data_root / "stress.csv")
+
+    for key in ("stress_top1", "stress_top5", "stress_unknown_rate", "stress_weak_cards", "stress_confusions"):
+        assert scored[key] == results[key], key
+    assert scored["model_version"] == "card-matcher-test"
+    assert scored["images"] == 8
+
+
+def test_evaluate_matcher_cli_prints_json(trained, data_root, tmp_path, capsys):
+    from evaluate_matcher import main
+
+    assert main(["--model-dir", str(model_dir(tmp_path)), "--csv", str(data_root / "test.csv")]) == 0
+
+    out = json.loads(capsys.readouterr().out)
+    assert out["test_top1"] == trained["test_top1"]
+    assert str(tmp_path) not in json.dumps(out)
+
+
+def test_evaluate_matcher_errors_cleanly(trained, data_root, tmp_path, capsys):
+    from evaluate_matcher import main
+
+    assert main(["--model-dir", str(tmp_path / "nope"), "--csv", str(data_root / "test.csv")]) == 1
+    assert main(["--model-dir", str(model_dir(tmp_path)), "--csv", str(data_root / "missing.csv")]) == 1
+    write_csv(data_root / "bad.csv", ["path", "card_id"], [["stress/x.jpg", "tst-001"]])
+    assert main(["--model-dir", str(model_dir(tmp_path)), "--csv", str(data_root / "bad.csv")]) == 1
