@@ -8,6 +8,8 @@ Reads the `card_matcher:` section of the config. Steps:
      embed every training image and save the reference index.
   3. Validation: top-1/top-5 accuracy, and the "unknown" threshold from correct matches.
   4. Test: scored once with the chosen model and threshold.
+  4b. Stress (#49): if stress.csv exists, every card's synthetic stress images are scored
+      per card (weak cards, confusions), after test and with the same threshold.
   5. Save backbone.pt, index.npy, labels.json, matcher.json (+ backbone.onnx) under
      MODEL_ARTIFACT_DIR/<version> and training_results.json under RESULTS_DIR/<version>.
 """
@@ -30,7 +32,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).parent))
 from card_matcher import (CardIndex, DatasetError, build_backbone, embed, evaluate,  # noqa: E402
-                          fine_tune, load_dataset, pick_threshold)
+                          fine_tune, load_dataset, per_card_report, pick_threshold)
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 log = logging.getLogger("train_matcher")
@@ -87,6 +89,8 @@ def train(cfg, overwrite=False):
 
     ds = load_dataset(cfg["data_root"])
     counts = {split: len(rows) for split, rows in ds.splits.items()}
+    if ds.stress:
+        counts["stress"] = len(ds.stress)
     log.info("Dataset: %d cards, %d train / %d val / %d test images (eval: %s)",
              len(ds.names), counts["train"], counts["val"], counts["test"], ds.eval_source)
 
@@ -121,6 +125,13 @@ def train(cfg, overwrite=False):
     log.info("Test: top-1 %.4f, top-5 %.4f, %d correct matches below the threshold",
              test["top1"], test["top5"], unknown)
 
+    stress = {}
+    if ds.stress:
+        stress_emb = embed(model, [p for p, _ in ds.stress], size, batch)
+        stress = per_card_report(index, stress_emb, [c for _, c in ds.stress], threshold, "stress")
+        log.info("Stress: top-1 %.4f, top-5 %.4f, %d weak cards", stress["stress_top1"],
+                 stress["stress_top5"], len(stress["stress_weak_cards"]))
+
     for folder in (model_dir, results_dir):
         if folder.exists():
             shutil.rmtree(folder)
@@ -144,6 +155,8 @@ def train(cfg, overwrite=False):
         "pretrained": bool(cfg.get("pretrained", True)),
         "image_size": size,
         "seed": cfg.get("seed", 42),
+        "augment_profile": ds.augment.get("profile"),
+        "variants_per_card": ds.augment.get("variants_per_card"),
         "fine_tune_epochs": epochs,
         "fine_tune_history": history,
         "card_count": len(ds.names),
@@ -156,6 +169,7 @@ def train(cfg, overwrite=False):
         "threshold_source": threshold_source,
         "test_misses": test["misses"],
         "test_correct_but_unknown": unknown,
+        **stress,
         "training_seconds": round(time.time() - start, 1),
         "model_sha256": _sha256(model_dir / "backbone.pt"),
         "index_sha256": _sha256(model_dir / "index.npy"),

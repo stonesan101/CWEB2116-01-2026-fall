@@ -1,19 +1,27 @@
-"""Make phone-like copies of each reference card image (Story #17).
+"""Make phone-like copies of each reference card image (Stories #17 and #49).
 
   python src/augment.py --config config/dataset.yaml
 
-TCGdex images are clean flat scans. Each variant puts the card on a random
-background with perspective tilt, rotation (up to 15 degrees), brightness,
-contrast and color shifts, glare and blur, then saves it as JPEG:
+TCGdex images are clean flat scans. `augment.profile` in the config picks the generator:
+  phone-v1  (#17) the card on a random background with perspective tilt, rotation (up to
+            15 degrees), brightness, contrast and color shifts, glare and blur.
+  phone-v2  (#49) phone-v1's effects, plus at random: the card cut off by the frame edge,
+            motion blur, sensor noise, a soft shadow, a warm or cool color cast, screen
+            moire (photos of a monitor), a low-resolution resample and lower JPEG quality.
+Each variant is saved as JPEG:
   augmented/<card_id>/<card_id>_augNN.jpg
 and train.csv (path, card_id) listing every reference and augmented image:
-the training split. Real phone photos are val/test only (check_photos.py).
+the training split, and augment.json (profile, variants_per_card, seed).
+Real phone photos are val/test only (check_photos.py); the #49 stress set
+(make_stress_set.py) is never trained on either.
 
 The output depends only on the seed and the card id, so re-running with the
 same seed writes byte-identical files.
 """
 import argparse
 import csv
+import json
+import math
 import shutil
 import sys
 import zlib
@@ -26,6 +34,7 @@ from build_reference_set import PROJECT_DIR, load_config
 
 CANVAS = (480, 640)  # portrait phone frame
 MAX_ROTATION = 15
+PROFILES = ("phone-v1", "phone-v2")
 
 
 def _perspective_coeffs(src, dst):
@@ -85,10 +94,175 @@ def _variant(card, rng):
     return frame, int(rng.integers(70, 95))
 
 
-def augment(data_root, variants, seed):
+# ---------------------------------------------------------------------------
+# phone-v2 effects (Story #49). Each takes an RGB image and a numpy Generator and
+# returns a new RGB image of the same size; strength arguments default to a random draw.
+
+def add_noise(img, rng, sigma=None):
+    """Camera sensor noise: per-pixel Gaussian noise, mostly in brightness."""
+    sigma = rng.uniform(4, 12) if sigma is None else sigma
+    a = np.asarray(img, dtype=np.float32)
+    luma = rng.normal(0, sigma, size=a.shape[:2] + (1,))
+    chroma = rng.normal(0, sigma * 0.35, size=a.shape)
+    return Image.fromarray(np.clip(a + luma + chroma, 0, 255).astype(np.uint8), "RGB")
+
+
+def add_shadow(img, rng, strength=None):
+    """A soft shadow (a hand or the phone) darkening the image toward one side."""
+    strength = rng.uniform(0.3, 0.6) if strength is None else strength
+    w, h = img.size
+    angle = rng.uniform(0, 2 * math.pi)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    t = (xx / w - 0.5) * math.cos(angle) + (yy / h - 0.5) * math.sin(angle)
+    t = (t - t.min()) / max(float(t.max() - t.min()), 1e-6)       # 0 (lit) .. 1 (shadow)
+    edge = rng.uniform(0.2, 0.6)                                    # where the shadow starts
+    t = np.clip((t - edge) / (1 - edge) * 2, 0, 1)
+    factor = 1 - strength * t[..., None]
+    a = np.asarray(img, dtype=np.float32) * factor
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGB")
+
+
+def motion_blur(img, rng, length=None):
+    """Camera shake: average the image along a short line at a random angle."""
+    length = int(rng.integers(5, 12)) if length is None else length
+    angle = rng.uniform(0, math.pi)
+    a = np.asarray(img, dtype=np.float32)
+    pad = length
+    padded = np.pad(a, ((pad, pad), (pad, pad), (0, 0)), mode="edge")
+    h, w = a.shape[:2]
+    out = np.zeros_like(a)
+    for i in range(length):
+        r = i - (length - 1) / 2
+        dx, dy = int(round(r * math.cos(angle))), int(round(r * math.sin(angle)))
+        out += padded[pad + dy:pad + dy + h, pad + dx:pad + dx + w]
+    return Image.fromarray(np.clip(out / length, 0, 255).astype(np.uint8), "RGB")
+
+
+def color_cast(img, rng, strength=None):
+    """White balance off: a warm (red/yellow) or cool (blue) cast."""
+    strength = rng.uniform(0.06, 0.15) if strength is None else strength
+    sign = 1 if rng.random() < 0.5 else -1
+    gains = np.array([1 + sign * strength, 1 + sign * strength * 0.3, 1 - sign * strength], dtype=np.float32)
+    a = np.asarray(img, dtype=np.float32) * gains
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGB")
+
+
+def moire(img, rng, strength=None):
+    """Screen moire: the stripes a camera picks up from a monitor's pixel grid."""
+    strength = rng.uniform(4, 10) if strength is None else strength
+    w, h = img.size
+    period = rng.uniform(3, 9)
+    angle = rng.uniform(0, math.pi)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    phase = rng.uniform(0, 2 * math.pi)
+    wave = np.sin(2 * math.pi * (xx * math.cos(angle) + yy * math.sin(angle)) / period + phase)
+    a = np.asarray(img, dtype=np.float32) + strength * wave[..., None]
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGB")
+
+
+def cut_off_position(card_size, rng, max_cut=0.2):
+    """Top-left (x, y) for the card on the canvas so 5%..max_cut of it is outside the frame."""
+    w, h = card_size
+    cut = rng.uniform(0.05, max_cut * 0.95)
+    if rng.random() < 0.5:   # cut on the left or right
+        hidden = math.ceil(cut * w)
+        x = -hidden if rng.random() < 0.5 else CANVAS[0] - w + hidden
+        y = int(rng.integers(0, max(1, CANVAS[1] - h + 1)))
+    else:                    # cut at the top or bottom
+        hidden = math.ceil(cut * h)
+        y = -hidden if rng.random() < 0.5 else CANVAS[1] - h + hidden
+        x = int(rng.integers(0, max(1, CANVAS[0] - w + 1)))
+    return x, y
+
+
+def _background_v2(rng):
+    frame = _background(rng)
+    if rng.random() < 0.5:   # uneven room light across the table
+        frame = add_shadow(frame, rng, rng.uniform(0.1, 0.4))
+    return frame
+
+
+def _variant_v2(card, rng, intensity=1.0):
+    """phone-v2: phone-v1's geometry and lighting, plus the #49 effects. intensity > 1 is harder."""
+    k = intensity
+    card = card.convert("RGBA")
+    scale = CANVAS[1] * rng.uniform(0.5, 0.85) / card.height
+    w, h = round(card.width * scale), round(card.height * scale)
+    card = card.resize((w, h), Image.LANCZOS)
+
+    j = 0.15 * k
+    dst = [(rng.uniform(0, j) * w, rng.uniform(0, j) * h),
+           (w - rng.uniform(0, j) * w, rng.uniform(0, j) * h),
+           (w - rng.uniform(0, j) * w, h - rng.uniform(0, j) * h),
+           (rng.uniform(0, j) * w, h - rng.uniform(0, j) * h)]
+    src = [(0, 0), (w, 0), (w, h), (0, h)]
+    card = card.transform((w, h), Image.PERSPECTIVE, _perspective_coeffs(src, dst), Image.BICUBIC)
+    card = card.rotate(rng.uniform(-20, 20) * min(k, 1.5), Image.BICUBIC, expand=True)
+
+    frame = _background_v2(rng)
+    if rng.random() < 0.35 * k:
+        x, y = cut_off_position(card.size, rng, max_cut=min(0.2 * k, 0.35))
+    else:
+        x = int(rng.integers(0, max(1, CANVAS[0] - card.width)))
+        y = int(rng.integers(0, max(1, CANVAS[1] - card.height)))
+    frame.paste(card, (x, y), card)
+
+    frame = ImageEnhance.Brightness(frame).enhance(rng.uniform(0.6, 1.3))
+    frame = ImageEnhance.Contrast(frame).enhance(rng.uniform(0.7, 1.25))
+    frame = ImageEnhance.Color(frame).enhance(rng.uniform(0.65, 1.3))
+    if rng.random() < 0.6 * k:
+        frame = color_cast(frame, rng)
+    if rng.random() < 0.5 * k:
+        frame = add_shadow(frame, rng)
+
+    if rng.random() < 0.6:  # glare: a soft white ellipse
+        glare = Image.new("L", CANVAS, 0)
+        cx, cy = rng.uniform(0, CANVAS[0]), rng.uniform(0, CANVAS[1])
+        rx, ry = rng.uniform(40, 160), rng.uniform(30, 120)
+        ImageDraw.Draw(glare).ellipse((cx - rx, cy - ry, cx + rx, cy + ry), fill=int(rng.integers(80, 200)))
+        glare = glare.filter(ImageFilter.GaussianBlur(40))
+        frame = Image.composite(Image.new("RGB", CANVAS, (255, 255, 255)), frame, glare)
+
+    if rng.random() < 0.3 * k:
+        frame = moire(frame, rng)
+    if rng.random() < 0.35 * k:
+        frame = motion_blur(frame, rng)
+    else:
+        radius = rng.uniform(0, 2.0)
+        if radius > 0.3:
+            frame = frame.filter(ImageFilter.GaussianBlur(radius))
+    if rng.random() < 0.3 * k:  # a low-resolution camera or digital zoom
+        f = rng.uniform(0.35, 0.7)
+        small = frame.resize((max(1, round(CANVAS[0] * f)), max(1, round(CANVAS[1] * f))), Image.BILINEAR)
+        frame = small.resize(CANVAS, Image.BILINEAR)
+    if rng.random() < 0.7 * k:
+        frame = add_noise(frame, rng)
+    return frame, int(rng.integers(55, 93))
+
+
+def generate(card, rng, profile, intensity=1.0):
+    """(image, JPEG quality) for one copy of `card` with the given profile."""
+    if profile == "phone-v1":
+        return _variant(card, rng)
+    if profile == "phone-v2":
+        return _variant_v2(card, rng, intensity)
+    raise ValueError(f"unknown augment profile {profile!r}; use one of {', '.join(PROFILES)}")
+
+
+def check_profile(profile):
+    if profile not in PROFILES:
+        raise ValueError(f"unknown augment profile {profile!r}; use one of {', '.join(PROFILES)}")
+
+
+def read_card_ids(root):
+    with open(Path(root) / "manifest.csv", newline="", encoding="utf-8") as f:
+        return [row["card_id"] for row in csv.DictReader(f)]
+
+
+def augment(data_root, variants, seed, profile="phone-v1"):
+    check_profile(profile)
     root = Path(data_root)
-    with open(root / "manifest.csv", newline="", encoding="utf-8") as f:
-        card_ids = [row["card_id"] for row in csv.DictReader(f)]
+    card_ids = read_card_ids(root)
 
     out_root = root / "augmented"
     written, missing, train = 0, [], []
@@ -106,7 +280,7 @@ def augment(data_root, variants, seed):
         with Image.open(src) as card:
             card.load()
             for k in range(variants):
-                image, quality = _variant(card, rng)
+                image, quality = generate(card, rng, profile)
                 name = f"{card_id}_aug{k:02d}.jpg"
                 image.save(out_dir / name, "JPEG", quality=quality)
                 train.append([f"augmented/{card_id}/{name}", card_id])
@@ -117,6 +291,8 @@ def augment(data_root, variants, seed):
         w = csv.writer(f, lineterminator="\n")
         w.writerow(["path", "card_id"])
         w.writerows(train)
+    (root / "augment.json").write_text(
+        json.dumps({"profile": profile, "variants_per_card": variants, "seed": seed}, indent=2), encoding="utf-8")
     return {"written": written, "missing": missing}
 
 
@@ -128,8 +304,13 @@ def main(argv=None):
 
     cfg = load_config(a.config, a.data_root)
     aug = cfg.get("augment", {})
-    result = augment(cfg["data_root"], aug.get("variants_per_card", 5), aug.get("seed", 42))
-    print(f"Wrote {result['written']} augmented images to {cfg['data_root'] / 'augmented'}")
+    profile = aug.get("profile", "phone-v1")
+    try:
+        result = augment(cfg["data_root"], aug.get("variants_per_card", 5), aug.get("seed", 42), profile)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 1
+    print(f"Wrote {result['written']} {profile} images to {cfg['data_root'].name}/augmented")
     if result["missing"]:
         print(f"Missing reference images (run build_reference_set.py first): {', '.join(result['missing'])}")
     return 0
