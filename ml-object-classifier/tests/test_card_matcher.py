@@ -630,3 +630,21 @@ def test_evaluate_matcher_errors_cleanly(trained, data_root, tmp_path, capsys):
     assert main(["--model-dir", str(model_dir(tmp_path)), "--csv", str(data_root / "missing.csv")]) == 1
     write_csv(data_root / "bad.csv", ["path", "card_id"], [["stress/x.jpg", "tst-001"]])
     assert main(["--model-dir", str(model_dir(tmp_path)), "--csv", str(data_root / "bad.csv")]) == 1
+
+
+def test_evaluate_matcher_output_survives_a_windows_console(trained, data_root, tmp_path, capsys):
+    """Card names like Nidoran♀ must not crash a cp1252 console (found on the first real run)."""
+    from evaluate_matcher import main
+
+    labels_file = model_dir(tmp_path) / "labels.json"
+    labels = json.loads(labels_file.read_text(encoding="utf-8"))
+    labels["names"] = {c: n + " ♀" for c, n in labels["names"].items()}
+    labels_file.write_text(json.dumps(labels, ensure_ascii=False), encoding="utf-8")
+    write_csv(data_root / "few.csv", ["path", "card_id"],
+              [["reference/tst-001.png", "tst-002"]])  # a miss, so a name is printed
+
+    assert main(["--model-dir", str(model_dir(tmp_path)), "--csv", str(data_root / "few.csv")]) == 0
+
+    out = capsys.readouterr().out
+    out.encode("cp1252")
+    assert json.loads(out)["few_weak_cards"][0]["name"] == "Beta ♀"
