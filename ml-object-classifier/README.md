@@ -7,7 +7,8 @@ such as `sv03.5-025`. Images and photos stay in the git-ignored `data/card-ref/`
 ```powershell
 python -m venv .venv; .\.venv\Scripts\python.exe -m pip install -r requirements-dataset.txt
 .\.venv\Scripts\python.exe src\build_reference_set.py   # card data + one image per card -> manifest.csv
-.\.venv\Scripts\python.exe src\augment.py               # phone-like variants of each card
+.\.venv\Scripts\python.exe src\augment.py               # phone-like copies of each card (profile: phone-v2, #49)
+.\.venv\Scripts\python.exe src\make_stress_set.py      # #49: hard synthetic copies of every card, never trained on
 .\.venv\Scripts\python.exe src\check_photos.py          # check, clean and val/test-split real phone photos
 .\.venv\Scripts\python.exe -m pytest tests              # no network needed
 ```
@@ -32,6 +33,37 @@ The script refuses to overwrite an existing version unless `--overwrite` is pass
 **When the real phone photos arrive:** put them in `data/card-ref/photos/` and run `src\check_photos.py` (#17). Then
 bump `model_version` and re-run `train_matcher.py`. It picks up `val.csv` / `test.csv` automatically, and the results
 switch from `"eval_source": "synthetic"` to `"real_photos"`.
+
+## Recognising every card (Story #49)
+Real photos only cover the cards someone photographed. `augment.py` now has a `phone-v2` profile (cut-off edges, motion
+blur, sensor noise, shadows, warm/cool casts, screen moiré, low-res resampling) and makes 20 copies per card.
+`make_stress_set.py` writes 5 harder copies of **every** card with their own seed (`stress.csv`). `train_matcher.py`
+scores them per card, and `evaluate_matcher.py` scores any saved model on any split without retraining:
+
+```powershell
+.\.venv\Scripts\python.exe src\evaluate_matcher.py --model-dir C:\ml-artifacts\models\card-matcher-v0.2.1 --csv data\card-ref\stress.csv
+```
+On Windows, set `$env:PYTHONIOENCODING="utf-8"` before `train_matcher.py` when its output is redirected to a file.
+Otherwise torch's ONNX exporter can't print its emoji and the ONNX export is skipped (the PyTorch model still saves).
+
+### Completion report: card-matcher-v0.3.0 (2026-11-16), phone-v2 training copies
+| | v0.2.1 pretrained only | v0.2.1 (phone-v1, 5 copies) | **v0.3.0 (phone-v2, 20 copies)** |
+|---|---|---|---|
+| Real photos, val top-1 (15 cards) | 0.800 | 1.000 | **1.000** |
+| Real photos, test top-1 (15 cards) | 0.667 | 1.000 | **1.000** |
+| Stress set top-1 / top-5 (207 cards × 5) | 0.401 / 0.647 | 0.974 / 0.995 | **0.999 / 1.000** |
+| Stress: right card but "unknown" | 3.4% | 28.7% | **0.3%** |
+| Stress: wrong card accepted | 53.3% | 0.0% | **0.0%** |
+| Cards below 100% on the stress set | 196 | 23 | **1** (Snorlax `sv03.5-143`, 4/5, once taken for `sv03.5-153`) |
+| Unknown threshold (val margin) | n/a | 0.879 | 0.854 |
+
+| Field | Value |
+|---|---|
+| Dataset | tcgdex-ref-v1, set sv03.5, 207 cards (manifest `0b160f36…ce999`) |
+| Training images | 4,347 (207 reference + 4,140 phone-v2, seed 42); stress 1,035 (seed 1049, intensity 1.25) |
+| Model | ResNet-18, ImageNet weights, fine-tuned 8 epochs (last epoch loss 0.050, accuracy 0.998), CPU, 1,837 s |
+| Model SHA-256 | `a4c7fc2c…c6aef` |
+| Known limitations | The stress set is synthetic, so 99.9% is an estimate for the 177 unphotographed cards, not a measured real-world number. The 30 real photos are from one person and phone, taken of a monitor. Thresholds are picked from 15 val photos. |
 
 ### Completion report: card-matcher-v0.2.1 (2026-11-11), the first real photos
 | Field | Value |

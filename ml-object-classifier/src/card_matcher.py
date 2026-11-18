@@ -13,7 +13,8 @@ import hashlib
 import json
 import logging
 import re
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -25,6 +26,8 @@ from torchvision import models, transforms
 log = logging.getLogger(__name__)
 MEAN, STD = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]
 AUG_RE = re.compile(r"_aug(\d+)\.\w+$")
+# Real phone photos and the #49 stress set are only ever evaluated on, never trained on.
+NEVER_TRAIN = ("photos", "photos_clean", "stress")
 
 
 class DatasetError(Exception):
@@ -37,6 +40,8 @@ class CardDataset:
     names: dict           # card id -> card name, from manifest.csv
     eval_source: str      # "real_photos" or "synthetic" (held-out augmented images)
     manifest_sha256: str
+    stress: list = field(default_factory=list)  # [(path, card id)] from stress.csv (#49), never trained on
+    augment: dict = field(default_factory=dict)  # augment.json: profile, variants_per_card, seed
 
 
 def _read_split(root, split, names, required):
@@ -75,6 +80,22 @@ def _hold_out(train, newest_first_index):
     return [r for r in train if r[0] not in held_paths], held
 
 
+def _check_no_eval_images_in_train(root, train, others):
+    """Stop if a training image is a real photo, a stress image, or listed in another split (#49)."""
+    elsewhere = {}
+    for split, rows in others.items():
+        for path, _ in rows:
+            elsewhere.setdefault(path.resolve(), split)
+    for line, (path, _) in enumerate(train, start=2):
+        rel = path.relative_to(root).as_posix()
+        top = rel.split("/", 1)[0]
+        if top in NEVER_TRAIN:
+            raise DatasetError(f"train.csv line {line}: {rel} is under {top}/; real photos and stress "
+                               "images are only for evaluation, never training")
+        if path.resolve() in elsewhere:
+            raise DatasetError(f"train.csv line {line}: {rel} is also in {elsewhere[path.resolve()]}.csv")
+
+
 def load_dataset(data_root):
     """Read and check manifest.csv and train/val/test.csv from the #17 data root."""
     root = Path(data_root)
@@ -87,6 +108,8 @@ def load_dataset(data_root):
     train = _read_split(root, "train", names, required=True)
     val = _read_split(root, "val", names, required=False)
     test = _read_split(root, "test", names, required=False)
+    stress = _read_split(root, "stress", names, required=False)
+    _check_no_eval_images_in_train(root, train, {"val": val, "test": test, "stress": stress})
 
     # No real photos yet: hold out augmented variants so there is still something to measure.
     eval_source = "real_photos"
@@ -99,8 +122,10 @@ def load_dataset(data_root):
     if not val or not test:
         raise DatasetError("no validation or test images, and no augmented images to hold out")
 
+    aug_file = root / "augment.json"
+    augment = json.loads(aug_file.read_text(encoding="utf-8")) if aug_file.exists() else {}
     return CardDataset({"train": train, "val": val, "test": test}, names, eval_source,
-                       hashlib.sha256(manifest.read_bytes()).hexdigest())
+                       hashlib.sha256(manifest.read_bytes()).hexdigest(), stress, augment)
 
 
 def build_backbone(architecture="resnet18", pretrained=True):
@@ -237,7 +262,43 @@ def evaluate(index, queries, labels, k=5):
         topk += label in [c for c, _ in ranked]
     n = len(labels)
     return {"top1": top1 / n, "top5": topk / n, "misses": misses,
-            "correct_scores": correct_scores, "wrong_scores": wrong_scores}
+            "correct_scores": correct_scores, "wrong_scores": wrong_scores,
+            "top1_ranked": [ranked[0] for ranked in results]}  # (card_id, score) per query
+
+
+def per_card_report(index, queries, labels, threshold, prefix, k=5, max_confusions=10):
+    """Accuracy per card for one split (#49), with keys prefixed by the split name.
+
+    <prefix>_top1 / _top5        share of images whose card is first / in the top k
+    <prefix>_unknown_rate        share of images matched to the right card but scored below the
+                                 threshold, so the app would say "unknown"
+    <prefix>_wrong_accepted_rate share of images matched to the wrong card above the threshold
+    <prefix>_weak_cards          cards below 100% top-1: card_id, name, accuracy, images (worst first)
+    <prefix>_confusions          most common true -> predicted pairs, with counts
+    """
+    m = evaluate(index, queries, labels, k)
+    n = len(labels)
+    seen, right = Counter(labels), Counter()
+    unknown = wrong_accepted = 0
+    confusions = Counter((x["card_id"], x["predicted"]) for x in m["misses"])
+    for label, (best, score) in zip(labels, m["top1_ranked"]):
+        if best == label:
+            right[label] += 1
+            unknown += score < threshold
+        else:
+            wrong_accepted += score >= threshold
+    weak = sorted(({"card_id": c, "name": index.names.get(c, ""), "accuracy": round(right[c] / seen[c], 4),
+                    "images": seen[c]} for c in seen if right[c] < seen[c]),
+                  key=lambda w: (w["accuracy"], w["card_id"]))
+    top_confusions = sorted(confusions.items(), key=lambda kv: (-kv[1], kv[0]))[:max_confusions]
+    return {
+        f"{prefix}_top1": round(m["top1"], 4),
+        f"{prefix}_top5": round(m["top5"], 4),
+        f"{prefix}_unknown_rate": round(unknown / n, 4),
+        f"{prefix}_wrong_accepted_rate": round(wrong_accepted / n, 4),
+        f"{prefix}_weak_cards": weak,
+        f"{prefix}_confusions": [{"card_id": t, "predicted": p, "count": c} for (t, p), c in top_confusions],
+    }
 
 
 def pick_threshold(correct_scores, wrong_scores, percentile):
