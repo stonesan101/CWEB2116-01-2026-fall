@@ -1,0 +1,5 @@
+# Story #17 dataset tools and their tests only (no PyTorch needed).
+Pillow>=10.0
+numpy>=1.26
+PyYAML>=6.0
+pytest>=8.0

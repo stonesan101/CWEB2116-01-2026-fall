@@ -1,0 +1,68 @@
+{
+ "category": "Pokemon",
+ "id": "sv03.5-003",
+ "illustrator": "5ban Graphics",
+ "image": "https://assets.tcgdex.net/en/sv/sv03.5/003",
+ "localId": "003",
+ "name": "Venusaur ex",
+ "rarity": "Double rare",
+ "set": {
+  "cardCount": {
+   "official": 165,
+   "total": 207
+  },
+  "id": "sv03.5",
+  "logo": "https://assets.tcgdex.net/en/sv/sv03.5/logo",
+  "name": "151",
+  "symbol": "https://assets.tcgdex.net/univ/sv/sv03.5/symbol"
+ },
+ "variants": {
+  "firstEdition": false,
+  "holo": true,
+  "normal": false,
+  "reverse": false,
+  "wPromo": false
+ },
+ "dexId": [
+  3
+ ],
+ "hp": 340,
+ "types": [
+  "Grass"
+ ],
+ "evolveFrom": "Ivysaur",
+ "stage": "Stage2",
+ "suffix": "ex",
+ "abilities": [
+  {
+   "type": "Ability",
+   "name": "Tranquil Flower",
+   "effect": "Once during your turn, if this Pokémon is in the Active Spot, you may heal 60 damage from 1 of your Pokémon."
+  }
+ ],
+ "attacks": [
+  {
+   "cost": [
+    "Grass",
+    "Grass",
+    "Colorless"
+   ],
+   "name": "Dangerous Toxwhip",
+   "effect": "Your opponent's Active Pokémon is now Confused and Poisoned.",
+   "damage": 150
+  }
+ ],
+ "weaknesses": [
+  {
+   "type": "Fire",
+   "value": "×2"
+  }
+ ],
+ "retreat": 4,
+ "regulationMark": "G",
+ "legal": {
+  "standard": false,
+  "expanded": true
+ },
+ "updated": "2026-06-09T12:54:48+01:00"
+}
