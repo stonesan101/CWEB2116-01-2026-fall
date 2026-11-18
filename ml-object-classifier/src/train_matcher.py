@@ -1,0 +1,193 @@
+"""Build and evaluate the card matcher on the #17 card dataset (Story #47).
+
+Usage: python src/train_matcher.py --config config/training.yaml [--overwrite]
+
+Reads the `card_matcher:` section of the config. Steps:
+  1. Load and check manifest.csv + train/val/test.csv (stops before any work on bad data).
+  2. Optionally fine-tune the backbone on the training images (fine_tune_epochs), then
+     embed every training image and save the reference index.
+  3. Validation: top-1/top-5 accuracy, and the "unknown" threshold from correct matches.
+  4. Test: scored once with the chosen model and threshold.
+  5. Save backbone.pt, index.npy, labels.json, matcher.json (+ backbone.onnx) under
+     MODEL_ARTIFACT_DIR/<version> and training_results.json under RESULTS_DIR/<version>.
+"""
+import argparse
+import hashlib
+import json
+import logging
+import os
+import random
+import shutil
+import stat
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+import torch
+import yaml
+
+sys.path.insert(0, str(Path(__file__).parent))
+from card_matcher import (CardIndex, DatasetError, build_backbone, embed, evaluate,  # noqa: E402
+                          fine_tune, load_dataset, pick_threshold)
+
+PROJECT_DIR = Path(__file__).resolve().parents[1]
+log = logging.getLogger("train_matcher")
+
+
+class VersionExists(Exception):
+    """The configured model version was already trained."""
+
+
+def _set_seed(seed):
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+
+def _secure_dir(path):
+    path.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(path, stat.S_IRWXU)  # owner-only (0700)
+    except OSError:
+        pass
+
+
+def _secure_files(folder):
+    for p in folder.iterdir():
+        try:
+            os.chmod(p, stat.S_IRUSR | stat.S_IWUSR)  # 0600
+        except OSError:
+            pass
+
+
+def _sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _export_onnx(model, image_size, path):
+    try:
+        dummy = torch.zeros(1, 3, image_size, image_size)
+        torch.onnx.export(model, (dummy,), str(path), input_names=["image"], output_names=["embedding"],
+                          dynamic_shapes=({0: torch.export.Dim("batch")},))
+        return path.name
+    except Exception as e:  # ONNX is optional; the PyTorch model is still saved
+        log.warning("ONNX export failed (%s); continuing without it", type(e).__name__)
+        return None
+
+
+def train(cfg, overwrite=False):
+    start = time.time()
+    version = cfg["model_version"]
+    model_dir = Path(os.environ.get("MODEL_ARTIFACT_DIR") or PROJECT_DIR / "models") / version
+    results_dir = Path(os.environ.get("RESULTS_DIR") or PROJECT_DIR / "results") / version
+    if (model_dir.exists() or results_dir.exists()) and not overwrite:
+        raise VersionExists(f"{version} already exists; bump model_version in the config or pass --overwrite")
+
+    ds = load_dataset(cfg["data_root"])
+    counts = {split: len(rows) for split, rows in ds.splits.items()}
+    log.info("Dataset: %d cards, %d train / %d val / %d test images (eval: %s)",
+             len(ds.names), counts["train"], counts["val"], counts["test"], ds.eval_source)
+
+    _set_seed(cfg.get("seed", 42))
+    size, batch = cfg.get("image_size", 224), cfg.get("batch_size", 32)
+    model = build_backbone(cfg.get("architecture", "resnet18"), cfg.get("pretrained", True))
+    epochs = int(cfg.get("fine_tune_epochs", 0))
+    history = fine_tune(model, ds.splits["train"], epochs, size, batch,
+                        cfg.get("learning_rate", 1e-4), cfg.get("seed", 42))
+
+    def embed_split(split):
+        rows = ds.splits[split]
+        return embed(model, [p for p, _ in rows], size, batch), [c for _, c in rows]
+
+    train_emb, train_labels = embed_split("train")
+    index = CardIndex(train_emb, train_labels, {c: ds.names[c] for c in sorted(set(train_labels))})
+    log.info("Indexed %d training images", len(train_labels))
+
+    val_emb, val_labels = embed_split("val")
+    val = evaluate(index, val_emb, val_labels)
+    if cfg.get("threshold") is not None:
+        threshold, threshold_source = float(cfg["threshold"]), "config"
+    else:
+        threshold, threshold_source = pick_threshold(val["correct_scores"], val["wrong_scores"],
+                                                     cfg.get("threshold_percentile", 5))
+    log.info("Validation: top-1 %.4f, top-5 %.4f, threshold %.4f (%s)",
+             val["top1"], val["top5"], threshold, threshold_source)
+
+    test_emb, test_labels = embed_split("test")
+    test = evaluate(index, test_emb, test_labels)
+    unknown = sum(s < threshold for s in test["correct_scores"])
+    log.info("Test: top-1 %.4f, top-5 %.4f, %d correct matches below the threshold",
+             test["top1"], test["top5"], unknown)
+
+    for folder in (model_dir, results_dir):
+        if folder.exists():
+            shutil.rmtree(folder)
+        _secure_dir(folder)
+    torch.save(model.state_dict(), model_dir / "backbone.pt")
+    index.save(model_dir)
+    onnx_name = _export_onnx(model, size, model_dir / "backbone.onnx") if cfg.get("export_onnx", True) else None
+    meta = {"model_version": version, "architecture": cfg.get("architecture", "resnet18"), "image_size": size,
+            "threshold": threshold, "embedding": "L2-normalised, cosine similarity", "onnx": onnx_name,
+            "mean": [0.485, 0.456, 0.406], "std": [0.229, 0.224, 0.225]}
+    (model_dir / "matcher.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    _secure_files(model_dir)
+
+    results = {
+        "model_version": version,
+        "dataset_version": cfg.get("dataset_version", ""),
+        "manifest_sha256": ds.manifest_sha256,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "eval_source": ds.eval_source,
+        "architecture": meta["architecture"],
+        "pretrained": bool(cfg.get("pretrained", True)),
+        "image_size": size,
+        "seed": cfg.get("seed", 42),
+        "fine_tune_epochs": epochs,
+        "fine_tune_history": history,
+        "card_count": len(ds.names),
+        "image_counts": counts,
+        "val_top1": round(val["top1"], 4),
+        "val_top5": round(val["top5"], 4),
+        "test_top1": round(test["top1"], 4),
+        "test_top5": round(test["top5"], 4),
+        "threshold": round(threshold, 6),
+        "threshold_source": threshold_source,
+        "test_misses": test["misses"],
+        "test_correct_but_unknown": unknown,
+        "training_seconds": round(time.time() - start, 1),
+        "model_sha256": _sha256(model_dir / "backbone.pt"),
+        "index_sha256": _sha256(model_dir / "index.npy"),
+    }
+    (results_dir / "training_results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
+    _secure_files(results_dir)
+    log.info("Saved %s (model sha256 %s)", version, results["model_sha256"][:16])
+    return results
+
+
+def load_config(path):
+    with open(path, encoding="utf-8") as f:
+        cfg = yaml.safe_load(f)["card_matcher"]
+    root = Path(cfg["data_root"])
+    cfg["data_root"] = root if root.is_absolute() else PROJECT_DIR / root
+    return cfg
+
+
+def main(argv=None):
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config", type=Path, default=PROJECT_DIR / "config" / "training.yaml")
+    ap.add_argument("--overwrite", action="store_true", help="replace an existing model version")
+    a = ap.parse_args(argv)
+    try:
+        results = train(load_config(a.config), overwrite=a.overwrite)
+    except (DatasetError, VersionExists) as e:
+        log.error("%s", e)
+        return 1
+    print(json.dumps({k: v for k, v in results.items() if k != "test_misses"}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
