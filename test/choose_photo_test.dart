@@ -1,10 +1,7 @@
 // Story #69: scan a card from a saved photo.
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
-import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_application_1/screens/scan/camera_capture_page.dart';
