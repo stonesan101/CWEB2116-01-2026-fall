@@ -161,18 +161,35 @@ void main() {
     expect(route.value, isTrue, reason: 'Retake goes back to the scanner');
   });
 
-  testWidgets('R3 (AC8) a failed card lookup says not recognised and offers Retake',
+  testWidgets('R3 (AC8) a failed card lookup still shows the match, with Try again',
       (tester) async {
     for (final loader in <CardDetailsLoader>[
       (_) async => null,
       (_) async => throw const SocketException('offline'),
     ]) {
       await openResult(tester, result: knownMatch, loader: loader);
-      expect(find.text("We couldn't recognise this card"), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, 'Retake'), findsOneWidget);
-      expect(find.text('Pikachu'), findsNothing);
+      expect(find.text("We couldn't recognise this card"), findsNothing,
+          reason: 'a good match is never shown as not recognised');
+      expect(find.text('Pikachu'), findsOneWidget);
+      expect(find.text('97%'), findsOneWidget);
+      expect(find.text("Card details couldn't be loaded right now."), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'Try again'), findsOneWidget);
       expect(tester.takeException(), isNull);
     }
+  });
+
+  testWidgets('R3b Try again reloads the card details', (tester) async {
+    var calls = 0;
+    await openResult(tester, result: knownMatch, loader: (_) async {
+      calls++;
+      return calls == 1 ? null : pikachu;
+    });
+    expect(find.text("Card details couldn't be loaded right now."), findsOneWidget);
+
+    await tapAndSettle(tester, find.widgetWithText(OutlinedButton, 'Try again'));
+    expect(calls, 2);
+    expect(find.text('151 · 025/165'), findsOneWidget);
+    expect(find.text("Card details couldn't be loaded right now."), findsNothing);
   });
 
   testWidgets('R4 (AC8) "unclassified" is never shown', (tester) async {
