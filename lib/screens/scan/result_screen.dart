@@ -67,12 +67,18 @@ class _ResultScreenState extends State<ResultScreen> {
   void initState() {
     super.initState();
     _signedIn = widget.authService.isLoggedIn();
+    _loadDetails();
+  }
+
+  void _loadDetails() {
     final cardId = widget.result.cardId;
     final load = widget.loadCardDetails;
     if (widget.result.known && cardId != null) {
       _details = load == null ? Future.value(null) : _safeLoad(load, cardId);
     }
   }
+
+  void _retryDetails() => setState(_loadDetails);
 
   /// A loader that throws counts as a failed lookup.
   static Future<CardDetails?> _safeLoad(
@@ -152,9 +158,10 @@ class _ResultScreenState extends State<ResultScreen> {
         if (snapshot.connectionState != ConnectionState.done) {
           return const _Loading(message: 'Looking up your card…');
         }
+        // A failed lookup (offline, TCGdex down) never hides a good match:
+        // show what the scanner found and offer to load the details again.
         final card = snapshot.data;
-        if (card == null) return _notRecognised();
-        return _resultList(context, card);
+        return _resultList(context, card, detailsMissing: card == null);
       },
     );
   }
@@ -165,7 +172,11 @@ class _ResultScreenState extends State<ResultScreen> {
         onDone: () => Navigator.of(context).pop(false),
       );
 
-  Widget _resultList(BuildContext context, CardDetails? card) {
+  Widget _resultList(
+    BuildContext context,
+    CardDetails? card, {
+    bool detailsMissing = false,
+  }) {
     final result = widget.result;
     final name = card?.name ?? result.displayName;
 
@@ -205,6 +216,11 @@ class _ResultScreenState extends State<ResultScreen> {
 
         if (card != null)
           _Panel(title: 'Card details', child: _CardFacts(card: card))
+        else if (detailsMissing)
+          _Panel(
+            title: 'Card details',
+            child: _DetailsMissing(onRetry: _retryDetails),
+          )
         else
           _Panel(
             title: 'Description',
@@ -407,6 +423,36 @@ class _CardArtState extends State<_CardArt> {
           },
         ),
       ),
+    );
+  }
+}
+
+/// Shown in place of the set and number when TCGdex couldn't be reached.
+class _DetailsMissing extends StatelessWidget {
+  const _DetailsMissing({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          "Card details couldn't be loaded right now.",
+          style: AppTextStyles.body,
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.textPrimary,
+            side: const BorderSide(color: AppColors.textSecondary),
+          ),
+          onPressed: onRetry,
+          icon: const Icon(Icons.refresh),
+          label: const Text('Try again'),
+        ),
+      ],
     );
   }
 }
