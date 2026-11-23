@@ -14,7 +14,7 @@ const _okBody = {
     'id': 'identification-1',
     'contentType': 'image/jpeg',
     'sizeBytes': 8,
-    'result': {'label': 'pikachu', 'confidence': 0.87, 'modelVersion': null},
+    'result': {'label': 'pikachu', 'confidence': 0.87, 'modelVersion': null, 'cardId': 'sv03.5-025', 'known': true},
   },
 };
 
@@ -137,5 +137,76 @@ void main() {
   test('shows the stub label as an unknown card', () {
     const stub = IdentifyResult(id: 'x', label: 'unclassified', confidence: 0);
     expect(stub.toScanResult().displayName, 'Unknown card');
+  });
+
+  // Story #53 (AC5, AC7, AC8): the real card match from the trained model.
+  group('card matches', () {
+    Map<String, dynamic> body(Map<String, dynamic> result) => {
+          'success': true,
+          'data': {
+            'id': 'identification-2',
+            'contentType': 'image/jpeg',
+            'sizeBytes': 8,
+            'result': result,
+          },
+        };
+
+    test('parses cardId, known and modelVersion', () {
+      final parsed = IdentifyResult.fromJson(body({
+        'label': 'Pikachu',
+        'confidence': 0.97,
+        'modelVersion': 'card-matcher-v0.3.0',
+        'cardId': 'sv03.5-025',
+        'known': true,
+      }));
+      expect(parsed.cardId, 'sv03.5-025');
+      expect(parsed.known, isTrue);
+      expect(parsed.modelVersion, 'card-matcher-v0.3.0');
+
+      final scan = parsed.toScanResult();
+      expect(scan.cardId, 'sv03.5-025');
+      expect(scan.known, isTrue);
+      expect(scan.displayName, 'Pikachu');
+      expect(scan.confidencePercent, 97);
+    });
+
+    test('an unknown match is not recognised and never shows "unclassified"', () {
+      for (final result in [
+        {'label': 'unknown', 'confidence': 0.6, 'modelVersion': 'v', 'cardId': 'sv03.5-025', 'known': false},
+        {'label': 'unclassified', 'confidence': 0, 'modelVersion': null, 'cardId': null, 'known': false},
+        {'label': 'unclassified', 'confidence': 0, 'modelVersion': null},
+      ]) {
+        final scan = IdentifyResult.fromJson(body(result)).toScanResult();
+        expect(scan.known, isFalse, reason: '$result');
+        expect(scan.cardId, isNull, reason: 'no card lookup for $result');
+        expect(scan.displayName.toLowerCase(), isNot(contains('unclassified')));
+      }
+    });
+
+    test('rejects a cardId or known of the wrong type', () {
+      for (final result in [
+        {'label': 'x', 'confidence': 0.9, 'cardId': 5, 'known': true},
+        {'label': 'x', 'confidence': 0.9, 'cardId': 'sv03.5-025', 'known': 'yes'},
+      ]) {
+        expect(() => IdentifyResult.fromJson(body(result)), throwsFormatException);
+      }
+    });
+
+    test('a 503 (recognition down) shows the server message', () async {
+      final api = _api((_) async => http.Response(
+          jsonEncode({
+            'success': false,
+            'error': {
+              'code': 'CARD_MATCHER_UNAVAILABLE',
+              'message': 'Card recognition is unavailable right now. Please try again in a moment.',
+            },
+          }),
+          503));
+      await expectLater(
+          api.identify(_jpeg),
+          throwsA(isA<IdentifyApiException>()
+              .having((e) => e.statusCode, 'statusCode', 503)
+              .having((e) => e.message, 'message', contains('unavailable right now'))));
+    });
   });
 }
