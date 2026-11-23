@@ -253,4 +253,22 @@ void main() {
     expect(find.text('Pikachu'), findsOneWidget, reason: 'the match is still shown');
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('R9 scrolling past the end does not stretch the Result screen',
+      (tester) async {
+    for (final result in [knownMatch, unknownMatch]) {
+      await openResult(tester, result: result);
+      expect(
+          find.descendant(
+              of: find.byType(ResultScreen),
+              matching: find.byType(StretchingOverscrollIndicator)),
+          findsNothing,
+          reason: 'known ${result.known}');
+      await tester.drag(
+          find.descendant(of: find.byType(ResultScreen), matching: find.byType(Scrollable)).first,
+          const Offset(0, 400));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    }
+  });
 }
