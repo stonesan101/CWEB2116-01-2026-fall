@@ -123,22 +123,27 @@ class _ResultScreenState extends State<ResultScreen> {
           ),
           title: const Text('Scan Result', style: AppTextStyles.screenTitle),
         ),
-        body: FutureBuilder<bool>(
-          future: _signedIn,
-          builder: (context, snapshot) {
-            // Show nothing until the session check has finished.
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const _Loading();
-            }
-            // A failed check counts as signed out.
-            if (snapshot.data != true) {
-              return SignInRequired(
-                message: 'Log in to see the results of your scans.',
-                onLogIn: () => Navigator.pushNamed(context, AppRoutes.login),
-              );
-            }
-            return _buildResult(context);
-          },
+        // No Android stretch effect when scrolling past the end: the lists
+        // are short, and stretching the card panels looked broken.
+        body: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
+          child: FutureBuilder<bool>(
+            future: _signedIn,
+            builder: (context, snapshot) {
+              // Show nothing until the session check has finished.
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const _Loading();
+              }
+              // A failed check counts as signed out.
+              if (snapshot.data != true) {
+                return SignInRequired(
+                  message: 'Log in to see the results of your scans.',
+                  onLogIn: () => Navigator.pushNamed(context, AppRoutes.login),
+                );
+              }
+              return _buildResult(context);
+            },
+          ),
         ),
       ),
     );
