@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:io' show HeaderValue;
+import 'dart:io' show HeaderValue, stderr;
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -140,11 +140,11 @@ Future<Response> handleIdentify(
   try {
     result = await classify(image, detectedType);
   } on ClassifierUnavailable catch (e) {
-    print('identify: $e');
+    stderr.writeln('identify: $e');
     return _unavailable();
   } catch (e) {
     // A classifier bug must not crash the request either.
-    print('identify: classifier failed: $e');
+    stderr.writeln('identify: classifier failed: $e');
     return _unavailable();
   }
   return _json(200, {

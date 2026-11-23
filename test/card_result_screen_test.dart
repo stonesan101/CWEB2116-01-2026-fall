@@ -25,7 +25,7 @@ const pikachu = CardDetails(
   setName: '151',
   number: '025/165',
   rarity: 'Common',
-  imageUrl: 'https://assets.tcgdex.net/en/sv/sv03.5/025/high.webp',
+  imageUrl: 'https://assets.tcgdex.net/en/sv/sv03.5/025/high.png',
 );
 
 const knownMatch = ScanResult(

@@ -42,7 +42,7 @@ void main() {
     expect(details.number, '025/165');
     expect(details.rarity, 'Common');
     expect(details.imageUrl,
-        'https://assets.tcgdex.net/en/sv/sv03.5/025/high.webp');
+        'https://assets.tcgdex.net/en/sv/sv03.5/025/high.png');
   });
 
   test('handles a card with no image or official count', () async {

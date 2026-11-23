@@ -53,7 +53,7 @@ class CardDetails {
       number: official is int ? '$localId/$official' : localId,
       rarity: rarity is String && rarity.isNotEmpty ? rarity : null,
       // TCGdex image URLs need a quality and format appended.
-      imageUrl: image is String && image.isNotEmpty ? '$image/high.webp' : null,
+      imageUrl: image is String && image.isNotEmpty ? '$image/high.png' : null,
     );
   }
 }

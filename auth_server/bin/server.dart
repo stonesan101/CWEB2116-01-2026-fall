@@ -216,5 +216,5 @@ void main(List<String> args) async {
   // server is ready to accept requests (await p.stdout.first) — without
   // this print, that future never resolves and the test hangs/times out.
   print('Server listening on port ${server.port}');
-  print('Card matcher: $matcherUrl (set CARD_MATCHER_URL to change)');
+  stderr.writeln('Card matcher: $matcherUrl (set CARD_MATCHER_URL to change)');
 }

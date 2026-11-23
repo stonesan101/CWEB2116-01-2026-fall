@@ -355,11 +355,16 @@ class _CardArt extends StatelessWidget {
           url,
           fit: BoxFit.contain,
           semanticLabel: '$name card',
-          loadingBuilder: (context, child, progress) => progress == null
-              ? child
-              : const Center(
-                  child: SpinningPokeBall(size: 64, period: Duration(seconds: 2)),
-                ),
+          // The Poké Ball spins until the first frame arrives.
+          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
+              frame == null && !wasSynchronouslyLoaded
+                  ? const Center(
+                      child: SpinningPokeBall(
+                        size: 64,
+                        period: Duration(seconds: 2),
+                      ),
+                    )
+                  : child,
           errorBuilder: (_, _, _) => fallback,
         ),
       ),
