@@ -223,4 +223,17 @@ void main() {
     expect(RegExp(r'\bColors\.(?!transparent)').hasMatch(source), isFalse,
         reason: 'Material color constant');
   });
+
+  testWidgets('R8 (AC7) card art that fails or never arrives falls back to the photo',
+      (tester) async {
+    await openResult(tester, result: knownMatch);
+    // Widget tests answer every network image with an error, and the
+    // 15 s timeout covers a request that never answers.
+    await tester.pump(const Duration(seconds: 16));
+    final photo = find.byWidgetPredicate(
+        (w) => w is Image && w.image is MemoryImage && w.semanticLabel == 'Captured photo');
+    expect(photo, findsOneWidget);
+    expect(find.text('Pikachu'), findsOneWidget, reason: 'the match is still shown');
+    expect(tester.takeException(), isNull);
+  });
 }

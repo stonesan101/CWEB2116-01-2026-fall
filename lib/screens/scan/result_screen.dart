@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -333,15 +334,49 @@ class _NotRecognised extends StatelessWidget {
 }
 
 /// The matched card's picture from TCGdex, or [fallback] if it won't load.
-class _CardArt extends StatelessWidget {
-  const _CardArt({required this.url, required this.name, required this.fallback});
+///
+/// Some networks never answer the image request (a DNS filter returning
+/// 0.0.0.0, for example), so after [timeout] the fallback is shown instead of
+/// a Poké Ball spinning forever.
+class _CardArt extends StatefulWidget {
+  const _CardArt({
+    required this.url,
+    required this.name,
+    required this.fallback,
+  });
 
   final String url;
   final String name;
   final Widget fallback;
 
+  static const timeout = Duration(seconds: 15);
+
+  @override
+  State<_CardArt> createState() => _CardArtState();
+}
+
+class _CardArtState extends State<_CardArt> {
+  Timer? _timer;
+  bool _loaded = false;
+  bool _gaveUp = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(_CardArt.timeout, () {
+      if (mounted && !_loaded) setState(() => _gaveUp = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_gaveUp) return widget.fallback;
     return Card(
       color: AppColors.surface,
       margin: EdgeInsets.zero,
@@ -352,20 +387,24 @@ class _CardArt extends StatelessWidget {
       child: SizedBox(
         height: 280,
         child: Image.network(
-          url,
+          widget.url,
           fit: BoxFit.contain,
-          semanticLabel: '$name card',
+          semanticLabel: '${widget.name} card',
           // The Poké Ball spins until the first frame arrives.
-          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
-              frame == null && !wasSynchronouslyLoaded
-                  ? const Center(
-                      child: SpinningPokeBall(
-                        size: 64,
-                        period: Duration(seconds: 2),
-                      ),
-                    )
-                  : child,
-          errorBuilder: (_, _, _) => fallback,
+          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+            if (frame == null && !wasSynchronouslyLoaded) {
+              return const Center(
+                child: SpinningPokeBall(size: 64, period: Duration(seconds: 2)),
+              );
+            }
+            _loaded = true;
+            _timer?.cancel();
+            return child;
+          },
+          errorBuilder: (_, _, _) {
+            _timer?.cancel();
+            return widget.fallback;
+          },
         ),
       ),
     );
