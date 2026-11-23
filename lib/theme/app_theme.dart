@@ -14,6 +14,32 @@ abstract final class AppColors {
 
   /// Lighter indigo used for the soft glow behind the dashboard.
   static const glow = Color(0xFF262C78);
+
+  /// Drop shadow under raised cards.
+  static const shadow = Colors.black;
+}
+
+/// Shared text sizes so screens don't hard-code font sizes.
+abstract final class AppTextStyles {
+  /// App bar titles such as "Scan Result".
+  static const screenTitle = TextStyle(fontSize: 24, fontWeight: FontWeight.bold);
+
+  /// Titles of the dark panels (Confidence, Description, ...).
+  static const panelTitle = TextStyle(
+    color: AppColors.textPrimary,
+    fontSize: 16,
+    fontWeight: FontWeight.bold,
+  );
+
+  /// Body text inside panels.
+  static const body = TextStyle(color: AppColors.textSecondary, height: 1.4);
+
+  /// Small label under the card name, e.g. "151 · 025/165".
+  static const subtitle = TextStyle(
+    color: AppColors.textSecondary,
+    fontSize: 16,
+    fontWeight: FontWeight.w600,
+  );
 }
 
 abstract final class AppShapes {

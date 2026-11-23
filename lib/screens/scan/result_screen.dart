@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
 import '../../app_routes.dart';
 import '../../models/scan_result.dart';
+import '../../services/card_details_api.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/sign_in_required.dart';
+import '../../widgets/spinning_poke_ball.dart';
 import '../auth/auth_service.dart';
 
 /// What the scanner hands to the result screen through the route arguments.
@@ -23,22 +26,29 @@ class ResultScreenArgs {
 /// The user's answer to "Was this result correct?".
 enum ResultFeedback { correct, incorrect }
 
-/// Shows what the scanner identified: the captured photo, name, confidence,
-/// category and description, with feedback and Scan Again.
+/// Shows what the scanner identified: the card's picture, name, set and
+/// number from TCGdex, the confidence, with feedback and Scan Again.
 ///
-/// Pops with `true` when the user taps Scan Again, and `false` (or nothing)
-/// when they are done.
+/// When the scanner couldn't recognise the card, or its details can't be
+/// looked up, it says so and offers Retake instead (Story #53).
+///
+/// Pops with `true` when the user taps Scan Again or Retake, and `false` (or
+/// nothing) when they are done.
 class ResultScreen extends StatefulWidget {
   const ResultScreen({
     super.key,
     required this.authService,
     required this.result,
     this.imageBytes,
+    this.loadCardDetails,
   });
 
   final AuthService authService;
   final ScanResult result;
   final Uint8List? imageBytes;
+
+  /// Looks up the matched card; without one a matched card can't be shown.
+  final CardDetailsLoader? loadCardDetails;
 
   @override
   State<ResultScreen> createState() => _ResultScreenState();
@@ -48,12 +58,36 @@ class _ResultScreenState extends State<ResultScreen> {
   /// Results belong to the signed-in user, so check the session first.
   late final Future<bool> _signedIn;
 
+  /// The matched card's details, when there is a card to look up.
+  Future<CardDetails?>? _details;
+
   ResultFeedback? _feedback;
 
   @override
   void initState() {
     super.initState();
     _signedIn = widget.authService.isLoggedIn();
+    _loadDetails();
+  }
+
+  void _loadDetails() {
+    final cardId = widget.result.cardId;
+    final load = widget.loadCardDetails;
+    if (widget.result.known && cardId != null) {
+      _details = load == null ? Future.value(null) : _safeLoad(load, cardId);
+    }
+  }
+
+  void _retryDetails() => setState(_loadDetails);
+
+  /// A loader that throws counts as a failed lookup.
+  static Future<CardDetails?> _safeLoad(
+      CardDetailsLoader load, String cardId) async {
+    try {
+      return await load(cardId);
+    } catch (_) {
+      return null;
+    }
   }
 
   void _giveFeedback(ResultFeedback feedback) {
@@ -87,29 +121,29 @@ class _ResultScreenState extends State<ResultScreen> {
             icon: const Icon(Icons.close),
             onPressed: () => Navigator.of(context).pop(false),
           ),
-          title: const Text(
-            'Scan Result',
-            style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-          ),
+          title: const Text('Scan Result', style: AppTextStyles.screenTitle),
         ),
-        body: FutureBuilder<bool>(
-          future: _signedIn,
-          builder: (context, snapshot) {
-            // Show nothing until the session check has finished.
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const Center(
-                child: CircularProgressIndicator(color: AppColors.yellow),
-              );
-            }
-            // A failed check counts as signed out.
-            if (snapshot.data != true) {
-              return SignInRequired(
-                message: 'Log in to see the results of your scans.',
-                onLogIn: () => Navigator.pushNamed(context, AppRoutes.login),
-              );
-            }
-            return _buildResult(context);
-          },
+        // No Android stretch effect when scrolling past the end: the lists
+        // are short, and stretching the card panels looked broken.
+        body: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
+          child: FutureBuilder<bool>(
+            future: _signedIn,
+            builder: (context, snapshot) {
+              // Show nothing until the session check has finished.
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const _Loading();
+              }
+              // A failed check counts as signed out.
+              if (snapshot.data != true) {
+                return SignInRequired(
+                  message: 'Log in to see the results of your scans.',
+                  onLogIn: () => Navigator.pushNamed(context, AppRoutes.login),
+                );
+              }
+              return _buildResult(context);
+            },
+          ),
         ),
       ),
     );
@@ -117,21 +151,64 @@ class _ResultScreenState extends State<ResultScreen> {
 
   Widget _buildResult(BuildContext context) {
     final result = widget.result;
+    if (!result.known) return _notRecognised();
+
+    final details = _details;
+    // No card to look up (e.g. the mock result): show what we were given.
+    if (details == null) return _resultList(context, null);
+
+    return FutureBuilder<CardDetails?>(
+      future: details,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const _Loading(message: 'Looking up your card…');
+        }
+        // A failed lookup (offline, TCGdex down) never hides a good match:
+        // show what the scanner found and offer to load the details again.
+        final card = snapshot.data;
+        return _resultList(context, card, detailsMissing: card == null);
+      },
+    );
+  }
+
+  Widget _notRecognised() => _NotRecognised(
+        imageBytes: widget.imageBytes,
+        onRetake: () => Navigator.of(context).pop(true),
+        onDone: () => Navigator.of(context).pop(false),
+      );
+
+  Widget _resultList(
+    BuildContext context,
+    CardDetails? card, {
+    bool detailsMissing = false,
+  }) {
+    final result = widget.result;
+    final name = card?.name ?? result.displayName;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
       children: [
-        _CapturedImage(bytes: widget.imageBytes),
+        card?.imageUrl == null
+            ? _CapturedImage(bytes: widget.imageBytes)
+            : _CardArt(
+                url: card!.imageUrl!,
+                name: name,
+                fallback: _CapturedImage(bytes: widget.imageBytes),
+              ),
         const SizedBox(height: 20),
 
-        // Name and category
+        // Name, set and number, and category
         Text(
-          result.displayName,
+          name,
           style: Theme.of(context).textTheme.headlineMedium?.copyWith(
             color: AppColors.textPrimary,
             fontWeight: FontWeight.bold,
           ),
         ),
+        if (card != null) ...[
+          const SizedBox(height: 4),
+          Text('${card.setName} · ${card.number}', style: AppTextStyles.subtitle),
+        ],
         const SizedBox(height: 8),
         Align(
           alignment: Alignment.centerLeft,
@@ -142,15 +219,23 @@ class _ResultScreenState extends State<ResultScreen> {
         _ConfidenceCard(result: result),
         const SizedBox(height: 16),
 
-        _Panel(
-          title: 'Description',
-          child: Text(
-            result.description.trim().isEmpty
-                ? 'No description available yet.'
-                : result.description,
-            style: const TextStyle(color: AppColors.textSecondary, height: 1.4),
+        if (card != null)
+          _Panel(title: 'Card details', child: _CardFacts(card: card))
+        else if (detailsMissing)
+          _Panel(
+            title: 'Card details',
+            child: _DetailsMissing(onRetry: _retryDetails),
+          )
+        else
+          _Panel(
+            title: 'Description',
+            child: Text(
+              result.description.trim().isEmpty
+                  ? 'No description available yet.'
+                  : result.description,
+              style: AppTextStyles.body,
+            ),
           ),
-        ),
         const SizedBox(height: 16),
 
         _Panel(
@@ -162,15 +247,10 @@ class _ResultScreenState extends State<ResultScreen> {
         ),
         const SizedBox(height: 24),
 
-        FilledButton.icon(
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColors.yellow,
-            foregroundColor: AppColors.surface,
-            padding: const EdgeInsets.symmetric(vertical: 14),
-          ),
+        _PrimaryButton(
+          icon: Icons.camera_alt,
+          label: 'Scan Again',
           onPressed: () => Navigator.of(context).pop(true),
-          icon: const Icon(Icons.camera_alt),
-          label: const Text('Scan Again'),
         ),
         const SizedBox(height: 8),
         TextButton(
@@ -178,6 +258,242 @@ class _ResultScreenState extends State<ResultScreen> {
           onPressed: () => Navigator.of(context).pop(false),
           child: const Text('Done'),
         ),
+      ],
+    );
+  }
+}
+
+/// Yellow full-width action, as on the dashboard.
+class _PrimaryButton extends StatelessWidget {
+  const _PrimaryButton({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return FilledButton.icon(
+      style: FilledButton.styleFrom(
+        backgroundColor: AppColors.yellow,
+        foregroundColor: AppColors.surface,
+        padding: const EdgeInsets.symmetric(vertical: 14),
+      ),
+      onPressed: onPressed,
+      icon: Icon(icon),
+      label: Text(label),
+    );
+  }
+}
+
+/// The spinning Poké Ball with an optional message, used while loading.
+class _Loading extends StatelessWidget {
+  const _Loading({this.message});
+
+  final String? message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SpinningPokeBall(size: 96, period: Duration(seconds: 2)),
+          if (message != null) ...[
+            const SizedBox(height: 16),
+            Text(message!, style: AppTextStyles.body),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Shown when the card wasn't recognised or its details couldn't be found.
+class _NotRecognised extends StatelessWidget {
+  const _NotRecognised({
+    required this.imageBytes,
+    required this.onRetake,
+    required this.onDone,
+  });
+
+  final Uint8List? imageBytes;
+  final VoidCallback onRetake;
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+      children: [
+        _CapturedImage(bytes: imageBytes),
+        const SizedBox(height: 20),
+        _Panel(
+          title: "We couldn't recognise this card",
+          leading: const Icon(Icons.help_outline, color: AppColors.yellow),
+          child: const Text(
+            'Make sure the whole card is inside the frame, in focus and '
+            'well lit, then take the photo again.',
+            style: AppTextStyles.body,
+          ),
+        ),
+        const SizedBox(height: 24),
+        _PrimaryButton(icon: Icons.camera_alt, label: 'Retake', onPressed: onRetake),
+        const SizedBox(height: 8),
+        TextButton(
+          style: TextButton.styleFrom(foregroundColor: AppColors.textSecondary),
+          onPressed: onDone,
+          child: const Text('Done'),
+        ),
+      ],
+    );
+  }
+}
+
+/// The matched card's picture from TCGdex, or [fallback] if it won't load.
+///
+/// Some networks never answer the image request (a DNS filter returning
+/// 0.0.0.0, for example), so after [timeout] the fallback is shown instead of
+/// a Poké Ball spinning forever.
+class _CardArt extends StatefulWidget {
+  const _CardArt({
+    required this.url,
+    required this.name,
+    required this.fallback,
+  });
+
+  final String url;
+  final String name;
+  final Widget fallback;
+
+  static const timeout = Duration(seconds: 15);
+
+  @override
+  State<_CardArt> createState() => _CardArtState();
+}
+
+class _CardArtState extends State<_CardArt> {
+  Timer? _timer;
+  bool _loaded = false;
+  bool _gaveUp = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(_CardArt.timeout, () {
+      if (mounted && !_loaded) setState(() => _gaveUp = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_gaveUp) return widget.fallback;
+    return Card(
+      color: AppColors.surface,
+      margin: EdgeInsets.zero,
+      elevation: 6,
+      shadowColor: AppColors.shadow,
+      shape: AppShapes.card,
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        height: 280,
+        child: Image.network(
+          widget.url,
+          fit: BoxFit.contain,
+          semanticLabel: '${widget.name} card',
+          // The Poké Ball spins until the first frame arrives.
+          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+            if (frame == null && !wasSynchronouslyLoaded) {
+              return const Center(
+                child: SpinningPokeBall(size: 64, period: Duration(seconds: 2)),
+              );
+            }
+            _loaded = true;
+            _timer?.cancel();
+            return child;
+          },
+          errorBuilder: (_, _, _) {
+            _timer?.cancel();
+            return widget.fallback;
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown in place of the set and number when TCGdex couldn't be reached.
+class _DetailsMissing extends StatelessWidget {
+  const _DetailsMissing({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          "Card details couldn't be loaded right now.",
+          style: AppTextStyles.body,
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.textPrimary,
+            side: const BorderSide(color: AppColors.textSecondary),
+          ),
+          onPressed: onRetry,
+          icon: const Icon(Icons.refresh),
+          label: const Text('Try again'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Set, number and rarity, one per row.
+class _CardFacts extends StatelessWidget {
+  const _CardFacts({required this.card});
+
+  final CardDetails card;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget row(String label, String value) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 90,
+                child: Text(label, style: AppTextStyles.body),
+              ),
+              Expanded(
+                child: Text(
+                  value,
+                  style: AppTextStyles.body.copyWith(color: AppColors.textPrimary),
+                ),
+              ),
+            ],
+          ),
+        );
+
+    return Column(
+      children: [
+        row('Set', card.setName),
+        row('Number', card.number),
+        if (card.rarity != null) row('Rarity', card.rarity!),
       ],
     );
   }
@@ -196,7 +512,7 @@ class _CapturedImage extends StatelessWidget {
       color: AppColors.surface,
       margin: EdgeInsets.zero,
       elevation: 6,
-      shadowColor: Colors.black,
+      shadowColor: AppColors.shadow,
       shape: AppShapes.card,
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
@@ -364,11 +680,17 @@ class _FeedbackButtons extends StatelessWidget {
 
 /// Dark rounded card with a title, matching the dashboard cards.
 class _Panel extends StatelessWidget {
-  const _Panel({required this.title, required this.child, this.trailing});
+  const _Panel({
+    required this.title,
+    required this.child,
+    this.trailing,
+    this.leading,
+  });
 
   final String title;
   final Widget child;
   final Widget? trailing;
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context) {
@@ -376,7 +698,7 @@ class _Panel extends StatelessWidget {
       color: AppColors.surface,
       margin: EdgeInsets.zero,
       elevation: 6,
-      shadowColor: Colors.black,
+      shadowColor: AppColors.shadow,
       shape: AppShapes.card,
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -385,16 +707,8 @@ class _Panel extends StatelessWidget {
           children: [
             Row(
               children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: const TextStyle(
-                      color: AppColors.textPrimary,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
+                if (leading != null) ...[leading!, const SizedBox(width: 8)],
+                Expanded(child: Text(title, style: AppTextStyles.panelTitle)),
                 ?trailing,
               ],
             ),

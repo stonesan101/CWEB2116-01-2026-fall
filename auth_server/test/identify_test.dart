@@ -71,6 +71,8 @@ void main() {
       'label': 'unclassified',
       'confidence': 0,
       'modelVersion': null,
+      'cardId': null,
+      'known': false,
     });
   });
 

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 ///
 /// UI-safe on purpose: it holds only what the user should see. Server IDs,
 /// endpoints, model versions and raw responses stay in the API layer.
+/// [cardId] is only used to look up the card's details; it is never shown.
 @immutable
 class ScanResult {
   const ScanResult({
@@ -11,6 +12,8 @@ class ScanResult {
     required this.confidence,
     required this.category,
     required this.description,
+    this.cardId,
+    this.known = true,
   });
 
   /// Mock result used until the identify API is connected.
@@ -30,6 +33,14 @@ class ScanResult {
   final double confidence;
   final String category;
   final String description;
+
+  /// TCGdex id of the matched card (Story #53), or null when there is no
+  /// card to look up.
+  final String? cardId;
+
+  /// False when the scanner couldn't recognise the card; the Result screen
+  /// then offers a retake instead of a result.
+  final bool known;
 
   /// Name to show; never blank.
   String get displayName =>
