@@ -48,3 +48,16 @@ number and confidence from `https://api.tcgdex.net/v2/en/cards/<cardId>`. A card
 threshold shows "We couldn't recognise this card" with Retake. To scan without a real card on the emulator, start it
 with a card photo on the virtual-scene wall:
 `emulator -avd <avd> -camera-back virtualscene -virtualscene-poster wall=<photo.jpg>`.
+
+### Testing with your own card photos on the emulator
+
+The emulator camera can't see a real card, so use **Choose a photo** (the gallery button beside the Poké Ball on Scan
+a Card) instead. Copy a photo onto the emulator first; it then shows up in the photo picker:
+
+```powershell
+adb push ml-object-classifier\data\card-ref\photos_clean\test\sv03.5-008\es_phone1_001.jpg /sdcard/Pictures/
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/es_phone1_001.jpg
+```
+
+The picked photo goes to Confirm Scan, and Find Card sends it through the same `/api/identify` path as a camera shot.
+Photos are scaled to at most 1600 px on the long side so they stay under the 5 MB upload limit.

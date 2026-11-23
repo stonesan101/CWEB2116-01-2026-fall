@@ -32,8 +32,10 @@ void mockCameraPermission(int status) {
   });
 }
 
+/// Pumps frames and lets real file and plugin I/O finish in between.
 Future<void> settle(WidgetTester tester) async {
   for (var i = 0; i < 8; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
     await tester.pump(const Duration(milliseconds: 100));
   }
 }
@@ -75,6 +77,7 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(
       home: CameraCapturePage(
+        key: UniqueKey(), // a fresh page (and permission check) every pump
         pickPhoto: pickPhoto,
         onSubmit: (card) async => sent.add(card),
       ),
@@ -122,7 +125,6 @@ void main() {
         pickPhoto: () async => XFile.fromData(photo, mimeType: 'image/png'));
 
     await tester.tap(find.widgetWithText(TextButton, 'Choose a photo'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await settle(tester);
 
     expect(find.text('Confirm Scan'), findsOneWidget);
@@ -160,7 +162,6 @@ void main() {
     ]) {
       final sent = await pumpPage(tester, pickPhoto: picker);
       await tester.tap(find.widgetWithText(TextButton, 'Choose a photo'));
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await settle(tester);
 
       expect(find.text("That photo couldn't be opened. Try another one."), findsOneWidget);
@@ -182,12 +183,10 @@ void main() {
     await pumpPage(tester, pickPhoto: () async => XFile(copy!.path));
 
     await tester.tap(find.widgetWithText(TextButton, 'Choose a photo'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await settle(tester);
     expect(find.text('Confirm Scan'), findsOneWidget);
 
     await tester.tap(find.text('Retake'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await settle(tester);
 
     expect(find.text('Confirm Scan'), findsNothing);

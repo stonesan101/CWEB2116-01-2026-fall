@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
+import 'package:image_picker/image_picker.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../services/random_pokemon_api.dart';
@@ -14,6 +15,22 @@ import '../../theme/app_theme.dart';
 import '../../widgets/poke_ball_shutter_button.dart';
 import '../../widgets/pokemon_auth_background.dart';
 import '../../widgets/spinning_poke_ball.dart';
+
+/// Picks a saved photo to scan instead of taking one (Story #69), or returns
+/// null when the user cancels.
+typedef PhotoPicker = Future<XFile?> Function();
+
+/// Longest side of a picked photo, so it stays under the 5 MB upload limit.
+const double kPickedPhotoMaxSide = 1600;
+
+/// Opens the system photo picker (gallery, never the camera).
+Future<XFile?> pickPhotoFromGallery({ImagePicker? picker}) =>
+    (picker ?? ImagePicker()).pickImage(
+      source: ImageSource.gallery,
+      maxWidth: kPickedPhotoMaxSide,
+      maxHeight: kPickedPhotoMaxSide,
+      imageQuality: 90,
+    );
 
 /// Standard Pokémon / trading card aspect ratio (63mm x 88mm).
 const double kCardAspectRatio = 63 / 88;
@@ -42,9 +59,17 @@ class CapturedCard {
 /// loaded once per visit, so the confirm step and retakes keep the same
 /// Pokémon. Until it loads, or if it can't, the background stays red.
 class CameraCapturePage extends StatefulWidget {
-  const CameraCapturePage({super.key, this.onSubmit, this.wildPokemonLoader});
+  const CameraCapturePage({
+    super.key,
+    this.onSubmit,
+    this.wildPokemonLoader,
+    this.pickPhoto = pickPhotoFromGallery,
+  });
 
   final Future<void> Function(CapturedCard card)? onSubmit;
+
+  /// Used by "Choose a photo"; replaced in tests.
+  final PhotoPicker pickPhoto;
 
   /// Picks the wild Pokémon, e.g. [RandomPokemonApi.fetchRandom]. Null
   /// keeps the default red background.
@@ -77,6 +102,7 @@ class _CameraCapturePageState extends State<CameraCapturePage>
   bool _isCapturing = false;
   bool _isSubmitting = false;
   bool _isRetaking = false;
+  bool _isPicking = false;
 
   WildPokemon? _wildPokemon;
 
@@ -310,9 +336,50 @@ class _CameraCapturePageState extends State<CameraCapturePage>
         _capturedBytes = null;
         _stage = _Stage.starting;
       });
-      await _initializeCamera();
+      // Re-checks permission first, so a photo picked on the permission or
+      // camera-error screen goes back to that screen.
+      await _startPermissionFlow();
     } finally {
       if (mounted) setState(() => _isRetaking = false);
+    }
+  }
+
+  /// "Choose a photo": a saved photo goes to the same Confirm Scan step as a
+  /// camera shot (Story #69).
+  Future<void> _choosePhoto() async {
+    if (_isPicking || _isCapturing) return;
+    setState(() => _isPicking = true);
+    XFile? file;
+    try {
+      file = await widget.pickPhoto();
+      if (file == null) return; // cancelled
+      final bytes = await file.readAsBytes();
+      if (bytes.isEmpty) throw const FormatException('empty photo');
+      if (!mounted) {
+        await _deleteFile(file);
+        return;
+      }
+      // The live camera isn't needed while confirming a picked photo.
+      final controller = _controller;
+      _controller = null;
+      _cameraInitializationId++;
+      await controller?.dispose();
+      if (!mounted) return;
+      setState(() {
+        _capturedFile = file;
+        _capturedBytes = bytes;
+        _stage = _Stage.previewingImage;
+      });
+    } catch (_) {
+      await _deleteFile(file);
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(
+          content: Text("That photo couldn't be opened. Try another one."),
+        ));
+    } finally {
+      if (mounted) setState(() => _isPicking = false);
     }
   }
 
@@ -563,6 +630,7 @@ class _CameraCapturePageState extends State<CameraCapturePage>
           message: 'Camera access is required to scan a card.',
           actionLabel: 'Grant Permission',
           onAction: _startPermissionFlow,
+          onChoosePhoto: _choosePhoto,
         );
 
       case _Stage.permissionPermanentlyDenied:
@@ -574,6 +642,7 @@ class _CameraCapturePageState extends State<CameraCapturePage>
               'to scan a card.',
           actionLabel: 'Open Settings',
           onAction: openAppSettings,
+          onChoosePhoto: _choosePhoto,
         );
 
       case _Stage.cameraError:
@@ -583,6 +652,7 @@ class _CameraCapturePageState extends State<CameraCapturePage>
           message: _errorMessage ?? 'Something went wrong.',
           actionLabel: 'Try Again',
           onAction: _initializeCamera,
+          onChoosePhoto: _choosePhoto,
         );
 
       case _Stage.liveCamera:
@@ -673,6 +743,16 @@ class _CameraCapturePageState extends State<CameraCapturePage>
                   isBusy: _isCapturing,
                   onPressed: () => _captureImage(viewportSize: viewportSize),
                 ),
+              ),
+            ),
+
+            // Saved photo instead of a camera shot (Story #69).
+            Positioned(
+              right: 28,
+              bottom: 56,
+              child: _ChoosePhotoButton(
+                isBusy: _isPicking,
+                onPressed: _choosePhoto,
               ),
             ),
           ],
@@ -1003,6 +1083,32 @@ class _PaletteTween extends Tween<PokemonAuthPalette> {
   }
 }
 
+/// Round "Choose a photo" button beside the Poké Ball shutter.
+class _ChoosePhotoButton extends StatelessWidget {
+  const _ChoosePhotoButton({required this.isBusy, required this.onPressed});
+
+  final bool isBusy;
+  final VoidCallback onPressed;
+
+  static const Color _navy = Color(0xFF003A70);
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton.filled(
+      tooltip: 'Choose a photo',
+      onPressed: isBusy ? null : onPressed,
+      iconSize: 28,
+      style: IconButton.styleFrom(
+        backgroundColor: Colors.white,
+        foregroundColor: _navy,
+        minimumSize: const Size(56, 56),
+        side: const BorderSide(color: AppColors.yellow, width: 2),
+      ),
+      icon: const Icon(Icons.photo_library_outlined),
+    );
+  }
+}
+
 class _MessageState extends StatelessWidget {
   const _MessageState({
     required this.icon,
@@ -1010,6 +1116,7 @@ class _MessageState extends StatelessWidget {
     required this.message,
     required this.actionLabel,
     required this.onAction,
+    this.onChoosePhoto,
   });
 
   final IconData icon;
@@ -1017,6 +1124,9 @@ class _MessageState extends StatelessWidget {
   final String message;
   final String actionLabel;
   final Future<void> Function() onAction;
+
+  /// Offers a saved photo when the camera can't be used (Story #69).
+  final Future<void> Function()? onChoosePhoto;
 
   static const Color _navy = Color(0xFF003A70);
 
@@ -1070,6 +1180,21 @@ class _MessageState extends StatelessWidget {
                   ),
                   child: Text(actionLabel),
                 ),
+                if (onChoosePhoto != null) ...[
+                  const SizedBox(height: 10),
+                  TextButton(
+                    onPressed: onChoosePhoto,
+                    style: TextButton.styleFrom(foregroundColor: _navy),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.photo_library_outlined),
+                        SizedBox(width: 8),
+                        Text('Choose a photo'),
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
