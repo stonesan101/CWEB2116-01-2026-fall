@@ -20,23 +20,47 @@ class Classification {
     required this.label,
     required this.confidence,
     this.modelVersion,
+    this.cardId,
+    this.known = false,
   });
 
   final String label;
   final double confidence;
   final String? modelVersion;
 
+  /// TCGdex id of the best matching card, e.g. `sv03.5-025` (Story #53).
+  final String? cardId;
+
+  /// False when the score is below the model's unknown threshold.
+  final bool known;
+
   Map<String, dynamic> toJson() => {
         'label': label,
         'confidence': confidence,
         'modelVersion': modelVersion,
+        'cardId': cardId,
+        'known': known,
       };
+}
+
+/// The classifier could not give an answer: the recognition service is down,
+/// too slow or answered with an error. `POST /api/identify` turns this into a
+/// 503 so the app can ask the user to try again.
+class ClassifierUnavailable implements Exception {
+  const ClassifierUnavailable(this.reason);
+
+  /// For the server log only; never sent to the client.
+  final String reason;
+
+  @override
+  String toString() => 'ClassifierUnavailable: $reason';
 }
 
 typedef ImageClassifier = Future<Classification> Function(
     Uint8List bytes, String contentType);
 
-/// Placeholder until the trained model from ml-object-classifier is served.
+/// Fallback when no classifier is passed (tests). server.dart passes
+/// [cardMatcherClassifier] from card_matcher.dart instead (Story #53).
 Future<Classification> unclassified(Uint8List bytes, String contentType) async =>
     const Classification(label: 'unclassified', confidence: 0);
 
@@ -112,7 +136,17 @@ Future<Response> handleIdentify(
         'Only JPEG, PNG and WebP images are supported.');
   }
 
-  final result = await classify(image, detectedType);
+  final Classification result;
+  try {
+    result = await classify(image, detectedType);
+  } on ClassifierUnavailable catch (e) {
+    print('identify: $e');
+    return _unavailable();
+  } catch (e) {
+    // A classifier bug must not crash the request either.
+    print('identify: classifier failed: $e');
+    return _unavailable();
+  }
   return _json(200, {
     'success': true,
     'data': {
@@ -187,6 +221,9 @@ String _newId() {
   final bytes = List<int>.generate(12, (_) => _random.nextInt(256));
   return 'identification-${bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join()}';
 }
+
+Response _unavailable() => _error(503, 'CARD_MATCHER_UNAVAILABLE',
+    'Card recognition is unavailable right now. Please try again in a moment.');
 
 Response _tooLarge(int maxImageBytes) => _error(413, 'FILE_TOO_LARGE',
     'Image must be at most ${maxImageBytes ~/ (1024 * 1024)} MB.');

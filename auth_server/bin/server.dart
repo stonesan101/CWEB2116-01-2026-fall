@@ -7,9 +7,13 @@ import 'dart:convert';
 import '../../lib/screens/auth/user_store.dart';
 import 'package:bcrypt/bcrypt.dart';
 import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
+import 'card_matcher.dart';
 import 'identify.dart';
 
 late final SecretKey _jwtSecret;
+
+/// Sends scans to the card-recognition service (Story #53).
+late final ImageClassifier _classifyCard;
 
 late final InMemoryUserStore _userStore;
 
@@ -21,7 +25,7 @@ final _router = Router()
   ..post('/login', _loginHandler)
   ..get('/me', _meHandler)
   ..get('/admin', _adminHandler)
-  ..post('/api/identify', (Request req) => handleIdentify(req, _jwtSecret));
+  ..post('/api/identify', (Request req) => handleIdentify(req, _jwtSecret, classify: _classifyCard));
 
 Response _rootHandler(Request req) {
   return Response.ok(jsonEncode({'message': 'Hello, World!'})); // Boot up placeholder text
@@ -184,6 +188,10 @@ Middleware _corsHeaders() {
 void main(List<String> args) async {
   _jwtSecret = SecretKey(Platform.environment['JWT_SECRET'] ?? 'dev-only-fallback-secret-change-me');
 
+  // Card-recognition service started from ml-object-classifier (see README).
+  final matcherUrl = cardMatcherUrlFromEnv(Platform.environment);
+  _classifyCard = cardMatcherClassifier(matcherUrl);
+
   // Use any available host or container IP (usually `0.0.0.0`)
   final ip = InternetAddress.anyIPv4;
 
@@ -208,4 +216,5 @@ void main(List<String> args) async {
   // server is ready to accept requests (await p.stdout.first) — without
   // this print, that future never resolves and the test hangs/times out.
   print('Server listening on port ${server.port}');
+  print('Card matcher: $matcherUrl (set CARD_MATCHER_URL to change)');
 }

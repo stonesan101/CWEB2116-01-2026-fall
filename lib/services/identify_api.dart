@@ -13,11 +13,22 @@ class IdentifyResult {
     required this.id,
     required this.label,
     required this.confidence,
+    this.cardId,
+    this.known = false,
+    this.modelVersion,
   });
 
   final String id;
   final String label;
   final double confidence;
+
+  /// TCGdex id of the best match (Story #53).
+  final String? cardId;
+
+  /// Whether the match scored above the model's unknown threshold. Missing
+  /// means false, so the app never claims a match the server didn't make.
+  final bool known;
+  final String? modelVersion;
 
   factory IdentifyResult.fromJson(Map<String, dynamic> json) {
     final data = json['data'];
@@ -26,25 +37,35 @@ class IdentifyResult {
         result is! Map<String, dynamic> ||
         data['id'] is! String ||
         result['label'] is! String ||
-        result['confidence'] is! num) {
+        result['confidence'] is! num ||
+        (result['cardId'] != null && result['cardId'] is! String) ||
+        (result['known'] != null && result['known'] is! bool) ||
+        (result['modelVersion'] != null && result['modelVersion'] is! String)) {
       throw const FormatException('The identify response has an invalid shape.');
     }
     return IdentifyResult(
       id: data['id'] as String,
       label: result['label'] as String,
       confidence: (result['confidence'] as num).toDouble(),
+      cardId: result['cardId'] as String?,
+      known: result['known'] as bool? ?? false,
+      modelVersion: result['modelVersion'] as String?,
     );
   }
 
   /// The display-only fields for the Result screen. The server's [id] stays
   /// in the API layer.
-  ScanResult toScanResult() => ScanResult(
-        objectName: label == 'unclassified' ? 'Unknown card' : label,
-        confidence: confidence,
-        category: 'Pokémon Card',
-        description: 'Card details such as set, rarity and number will '
-            'appear here soon.',
-      );
+  ScanResult toScanResult() {
+    final recognised = known && cardId != null && cardId!.isNotEmpty;
+    return ScanResult(
+      objectName: recognised ? label : 'Unknown card',
+      confidence: confidence,
+      category: 'Pokémon Card',
+      description: '',
+      cardId: recognised ? cardId : null,
+      known: recognised,
+    );
+  }
 }
 
 class IdentifyApiException implements Exception {

@@ -13,6 +13,7 @@ import 'screens/scan/camera_screen.dart';
 import 'screens/scan/result_screen.dart';
 import 'screens/scan/scan_screen.dart';
 import 'screens/auth/register_screen.dart';
+import 'services/card_details_api.dart';
 import 'services/identify_api.dart';
 import 'services/random_pokemon_api.dart';
 
@@ -23,12 +24,15 @@ class ObjectScannerApp extends StatelessWidget {
     UserSession session = UserSession.mock,
     AppPreferences? preferences,
     ScanHistoryRepository? historyRepository,
+    CardDetailsLoader? cardDetailsLoader,
   }) : this._(key, HttpAuthService(baseUrl: baseUrl), baseUrl, session,
-            preferences ?? AppPreferences(), historyRepository);
+            preferences ?? AppPreferences(), historyRepository,
+            cardDetailsLoader);
 
   ObjectScannerApp._(Key? key, this._auth, String baseUrl, this.session,
-      this._preferences, this._historyOverride)
-      : _identifyApi = IdentifyApi(
+      this._preferences, this._historyOverride, CardDetailsLoader? cardDetails)
+      : _cardDetails = cardDetails ?? CardDetailsApi().fetch,
+        _identifyApi = IdentifyApi(
           baseUrl: Uri.parse(baseUrl),
           tokenProvider: _auth.getToken,
         ),
@@ -36,6 +40,9 @@ class ObjectScannerApp extends StatelessWidget {
 
   final AuthService _auth;
   final IdentifyApi _identifyApi;
+
+  /// Looks up the matched card on TCGdex for the Result screen (Story #53).
+  final CardDetailsLoader _cardDetails;
   final RandomPokemonApi _randomPokemonApi = RandomPokemonApi();
 
   /// Saved preferences loaded in main(); in-memory defaults when not given.
@@ -98,6 +105,7 @@ class ObjectScannerApp extends StatelessWidget {
             authService: _auth,
             imageBytes: resultArgs.imageBytes,
             result: resultArgs.result,
+            loadCardDetails: _cardDetails,
           );
         },
       },
