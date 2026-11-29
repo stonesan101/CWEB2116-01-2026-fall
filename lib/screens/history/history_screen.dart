@@ -6,13 +6,15 @@ import '../../app_routes.dart';
 import '../../models/scan_history_entry.dart';
 import '../../services/scan_history_repository.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/sign_in_required.dart';
 import '../auth/auth_service.dart';
 import '../scan/result_screen.dart';
 import '../scan/scan_flow.dart';
 
 /// The signed-in user's past scans, newest first. Tapping one opens it in the
 /// Identification Result screen.
+///
+/// Guests get an explanation and ways to scan, log in or create an account
+/// instead; no history is requested for them (Story #48).
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({
     super.key,
@@ -27,7 +29,7 @@ class HistoryScreen extends StatefulWidget {
   State<HistoryScreen> createState() => _HistoryScreenState();
 }
 
-enum _Status { checkingSession, signedOut, loading, error, loaded }
+enum _Status { checkingSession, guest, loading, error, loaded }
 
 class _HistoryScreenState extends State<HistoryScreen> {
   _Status _status = _Status.checkingSession;
@@ -47,7 +49,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     if (!signedIn) {
       setState(() {
         _entries = const [];
-        _status = _Status.signedOut;
+        _status = _Status.guest;
       });
       return;
     }
@@ -90,6 +92,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
       ),
     );
     if (scanAgain == true && mounted) await startScanFlow(context);
+  }
+
+  /// A new account still has to log in, so Login opens after Register.
+  Future<void> _createAccount() async {
+    final created = await Navigator.pushNamed(context, AppRoutes.register);
+    if (created == true && mounted) {
+      await Navigator.pushNamed(context, AppRoutes.login);
+    }
   }
 
   Future<void> _confirmDelete(ScanHistoryEntry entry) async {
@@ -172,9 +182,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
           _Status.checkingSession || _Status.loading => const Center(
             child: CircularProgressIndicator(color: AppColors.yellow),
           ),
-          _Status.signedOut => SignInRequired(
-            message: 'Log in to see your past scans.',
-            onLogIn: () => Navigator.pushNamed(context, AppRoutes.login),
+          // Scrollable so large text never overflows; centered otherwise.
+          _Status.guest => LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: _guestView(),
+              ),
+            ),
           ),
           _Status.error => _MessageView(
             icon: Icons.cloud_off_outlined,
@@ -187,6 +202,32 @@ class _HistoryScreenState extends State<HistoryScreen> {
           _Status.loaded => _buildList(),
         },
       ),
+    );
+  }
+
+  Widget _guestView() {
+    final linkStyle = TextButton.styleFrom(foregroundColor: AppColors.yellow);
+    return _MessageView(
+      icon: Icons.bookmark_add_outlined,
+      title: 'Save your scans',
+      message:
+          'You can scan cards as a guest. Log in or create a free account '
+          'to save your scans here.',
+      buttonIcon: Icons.camera_alt,
+      buttonLabel: 'Start Scanning',
+      onPressed: () => startScanFlow(context),
+      extraActions: [
+        TextButton(
+          style: linkStyle,
+          onPressed: () => Navigator.pushNamed(context, AppRoutes.login),
+          child: const Text('Log in'),
+        ),
+        TextButton(
+          style: linkStyle,
+          onPressed: _createAccount,
+          child: const Text('Create account'),
+        ),
+      ],
     );
   }
 
@@ -348,6 +389,7 @@ class _MessageView extends StatelessWidget {
     required this.buttonIcon,
     required this.buttonLabel,
     required this.onPressed,
+    this.extraActions = const [],
   });
 
   final IconData icon;
@@ -356,6 +398,9 @@ class _MessageView extends StatelessWidget {
   final IconData buttonIcon;
   final String buttonLabel;
   final VoidCallback onPressed;
+
+  /// Smaller buttons shown under the main one.
+  final List<Widget> extraActions;
 
   @override
   Widget build(BuildContext context) {
@@ -399,6 +444,14 @@ class _MessageView extends StatelessWidget {
               icon: Icon(buttonIcon),
               label: Text(buttonLabel),
             ),
+            if (extraActions.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                children: extraActions,
+              ),
+            ],
           ],
         ),
       ),

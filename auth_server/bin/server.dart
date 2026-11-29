@@ -17,6 +17,9 @@ late final ImageClassifier _classifyCard;
 
 late final InMemoryUserStore _userStore;
 
+/// Guests can scan without logging in, at most 10 times a minute (Story #48).
+final _guestLimiter = GuestRateLimiter();
+
 // Routing
 final _router = Router()
   ..get('/', _rootHandler)
@@ -25,7 +28,8 @@ final _router = Router()
   ..post('/login', _loginHandler)
   ..get('/me', _meHandler)
   ..get('/admin', _adminHandler)
-  ..post('/api/identify', (Request req) => handleIdentify(req, _jwtSecret, classify: _classifyCard));
+  ..post('/api/identify', (Request req) => handleIdentify(req, _jwtSecret,
+      classify: _classifyCard, guestLimiter: _guestLimiter));
 
 Response _rootHandler(Request req) {
   return Response.ok(jsonEncode({'message': 'Hello, World!'})); // Boot up placeholder text

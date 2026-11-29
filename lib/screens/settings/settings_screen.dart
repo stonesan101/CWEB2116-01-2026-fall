@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import '../../app_routes.dart';
 import '../../models/app_preferences.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/sign_in_required.dart';
 import '../auth/auth_service.dart';
 
 /// Profile, app preferences, app information and sign out.
+///
+/// Guests see the preferences and app information too, with Log in and
+/// Create account in place of the profile and Sign out (Story #48).
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
@@ -55,7 +57,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           style: TextStyle(color: AppColors.textPrimary),
         ),
         content: const Text(
-          "You'll need to log in again to use the app.",
+          'You can keep using the app as a guest. Log in again to save scans.',
           style: TextStyle(color: AppColors.textSecondary),
         ),
         actions: [
@@ -84,6 +86,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (!mounted) return;
     Navigator.of(context)
         .pushNamedAndRemoveUntil(AppRoutes.login, (route) => false);
+  }
+
+  /// A new account still has to log in, so Login opens after Register.
+  Future<void> _createAccount() async {
+    final created = await Navigator.pushNamed(context, AppRoutes.register);
+    if (created == true && mounted) {
+      await Navigator.pushNamed(context, AppRoutes.login);
+    }
   }
 
   @override
@@ -122,18 +132,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
             // A failed check counts as signed out.
             final signedIn = snapshot.data?.loggedIn ?? false;
-            if (!signedIn) {
-              return SignInRequired(
-                message: 'Log in to view your profile and change your settings.',
-                onLogIn: () => Navigator.pushNamed(context, AppRoutes.login),
-              );
-            }
             final name = snapshot.data?.name ?? 'Trainer';
 
             return ListView(
               padding: const EdgeInsets.all(20),
               children: [
-                _ProfileCard(name: name),
+                if (signedIn)
+                  _ProfileCard(name: name)
+                else
+                  _GuestCard(
+                    onLogIn: () =>
+                        Navigator.pushNamed(context, AppRoutes.login),
+                    onCreateAccount: _createAccount,
+                  ),
                 const SizedBox(height: 28),
 
                 const _SectionTitle('Preferences'),
@@ -177,18 +188,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 28),
-
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.red,
-                    side: const BorderSide(color: AppColors.red),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                if (signedIn) ...[
+                  const SizedBox(height: 28),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.red,
+                      side: const BorderSide(color: AppColors.red),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    onPressed: _confirmSignOut,
+                    icon: const Icon(Icons.logout),
+                    label: const Text('Sign out'),
                   ),
-                  onPressed: _confirmSignOut,
-                  icon: const Icon(Icons.logout),
-                  label: const Text('Sign out'),
-                ),
+                ],
               ],
             );
           },
@@ -266,6 +278,82 @@ class _ProfileCard extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown to guests in place of the profile: what an account adds, with
+/// Log in and Create account.
+class _GuestCard extends StatelessWidget {
+  const _GuestCard({required this.onLogIn, required this.onCreateAccount});
+
+  final VoidCallback onLogIn;
+  final VoidCallback onCreateAccount;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: AppColors.surface,
+      margin: EdgeInsets.zero,
+      elevation: 6,
+      shadowColor: Colors.black,
+      shape: AppShapes.card,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const CircleAvatar(
+                  radius: 30,
+                  backgroundColor: AppColors.background,
+                  foregroundColor: AppColors.yellow,
+                  child: Icon(Icons.person_outline, size: 32),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Guest',
+                        style: Theme.of(context).textTheme.titleLarge
+                            ?.copyWith(
+                              color: AppColors.textPrimary,
+                              fontWeight: FontWeight.bold,
+                            ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Log in to save your scans.',
+                        style: TextStyle(color: AppColors.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.yellow,
+                foregroundColor: AppColors.surface,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+              onPressed: onLogIn,
+              icon: const Icon(Icons.login),
+              label: const Text('Log in'),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: AppColors.yellow),
+              onPressed: onCreateAccount,
+              child: const Text('Create account'),
             ),
           ],
         ),

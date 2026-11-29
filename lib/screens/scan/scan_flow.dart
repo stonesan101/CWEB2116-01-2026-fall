@@ -20,6 +20,7 @@ Future<void> startScanFlow(BuildContext context) async {
       arguments: ResultScreenArgs(
         imageBytes: card.bytes,
         result: card.result,
+        canSave: true,
       ),
     );
     if (scanAgain != true) return;

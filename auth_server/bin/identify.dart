@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:io' show HeaderValue, stderr;
+import 'dart:io' show HeaderValue, HttpConnectionInfo, stderr;
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -64,8 +64,41 @@ typedef ImageClassifier = Future<Classification> Function(
 Future<Classification> unclassified(Uint8List bytes, String contentType) async =>
     const Classification(label: 'unclassified', confidence: 0);
 
+/// Limits how often one client can identify cards without logging in
+/// (Story #48). A fixed window per client key, kept in memory.
+class GuestRateLimiter {
+  GuestRateLimiter({
+    this.maxRequests = 10,
+    this.window = const Duration(minutes: 1),
+    DateTime Function()? clock,
+  }) : _now = clock ?? DateTime.now;
+
+  final int maxRequests;
+  final Duration window;
+  final DateTime Function() _now;
+  final _windows = <String, ({DateTime start, int count})>{};
+
+  /// Counts one request from [clientKey]; false when it is over the limit.
+  bool allow(String clientKey) {
+    final now = _now();
+    // Forget finished windows so the map can't grow without bound.
+    _windows.removeWhere((_, w) => now.difference(w.start) >= window);
+    final current = _windows[clientKey];
+    if (current == null) {
+      _windows[clientKey] = (start: now, count: 1);
+      return true;
+    }
+    if (current.count >= maxRequests) return false;
+    _windows[clientKey] = (start: current.start, count: current.count + 1);
+    return true;
+  }
+}
+
 /// `POST /api/identify`: takes one image in the multipart field "image",
 /// validates it and returns a structured identification result.
+///
+/// A token is optional so guests can scan (Story #48), but a token that is
+/// sent must be valid. Guest requests are limited by [guestLimiter].
 ///
 /// The image is only held in memory and the client's filename is never used,
 /// so nothing the client sends can choose a path on the server.
@@ -74,15 +107,23 @@ Future<Response> handleIdentify(
   SecretKey jwtSecret, {
   int maxImageBytes = defaultMaxImageBytes,
   ImageClassifier classify = unclassified,
+  GuestRateLimiter? guestLimiter,
 }) async {
   final authHeader = request.headers['authorization'];
-  if (authHeader == null || !authHeader.startsWith('Bearer ')) {
-    return _error(401, 'AUTH_REQUIRED', 'A bearer token is required.');
-  }
-  try {
-    JWT.verify(authHeader.substring(7), jwtSecret);
-  } on JWTException {
-    return _error(401, 'AUTH_INVALID', 'The bearer token is invalid or expired.');
+  if (authHeader == null) {
+    if (guestLimiter != null && !guestLimiter.allow(_clientKey(request))) {
+      return _error(429, 'RATE_LIMITED',
+          'Too many scans. Please wait a minute, or log in to keep scanning.');
+    }
+  } else {
+    if (!authHeader.startsWith('Bearer ')) {
+      return _error(401, 'AUTH_INVALID', 'The bearer token is invalid or expired.');
+    }
+    try {
+      JWT.verify(authHeader.substring(7), jwtSecret);
+    } on JWTException {
+      return _error(401, 'AUTH_INVALID', 'The bearer token is invalid or expired.');
+    }
   }
 
   final maxBodyBytes = maxImageBytes + _multipartOverheadBytes;
@@ -177,6 +218,13 @@ String? detectImageType(List<int> bytes) {
     return 'image/webp';
   }
   return null;
+}
+
+/// The caller's IP address, used to rate limit guests. Requests built in
+/// tests have no connection, so they share one key.
+String _clientKey(Request request) {
+  final info = request.context['shelf.io.connection_info'];
+  return info is HttpConnectionInfo ? info.remoteAddress.address : 'unknown';
 }
 
 String? _multipartBoundary(String? contentType) {

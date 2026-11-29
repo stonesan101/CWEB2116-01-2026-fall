@@ -109,15 +109,13 @@ class IdentifyApi {
       throw const IdentifyApiException('Only JPEG, PNG and WebP photos can be uploaded.');
     }
 
+    // Guests scan without a token (Story #48); signed-in users send theirs.
     final token = await tokenProvider();
-    if (token == null || token.isEmpty) {
-      throw const IdentifyApiException('Please log in to identify cards.',
-          statusCode: 401);
+    final request = http.MultipartRequest('POST', baseUrl.resolve('/api/identify'));
+    if (token != null && token.isNotEmpty) {
+      request.headers['Authorization'] = 'Bearer $token';
     }
-
-    final request = http.MultipartRequest('POST', baseUrl.resolve('/api/identify'))
-      ..headers['Authorization'] = 'Bearer $token'
-      ..files.add(http.MultipartFile.fromBytes(
+    request.files.add(http.MultipartFile.fromBytes(
         'image',
         bytes,
         filename: 'capture.${type.subtype}',

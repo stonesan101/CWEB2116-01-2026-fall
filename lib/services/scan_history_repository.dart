@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../models/scan_history_entry.dart';
 import '../models/scan_result.dart';
 import '../screens/auth/auth_service.dart';
@@ -20,6 +22,10 @@ abstract class ScanHistoryRepository {
   /// The signed-in user's scans. Throws [ScanHistoryException] on failure.
   Future<List<ScanHistoryEntry>> fetchHistory();
 
+  /// Saves a new scan to the signed-in user's history. Throws
+  /// [ScanHistoryException] when nobody is signed in.
+  Future<ScanHistoryEntry> saveScan(ScanResult result, {Uint8List? thumbnail});
+
   /// Removes one scan from the user's history.
   Future<void> deleteEntry(ScanHistoryEntry entry);
 
@@ -41,6 +47,9 @@ class MockScanHistoryRepository implements ScanHistoryRepository {
   final Duration delay;
   final List<ScanHistoryEntry> _seed;
   final _deletedIds = <String>{};
+
+  /// Scans saved in this session, kept in memory only.
+  final _saved = <ScanHistoryEntry>[];
 
   /// Example history, deliberately not in date order.
   static final sampleEntries = <ScanHistoryEntry>[
@@ -87,7 +96,28 @@ class MockScanHistoryRepository implements ScanHistoryRepository {
     if (!await authService.isLoggedIn()) {
       throw const ScanHistoryException('Please log in to see your scans.');
     }
-    return _seed.where((e) => !_deletedIds.contains(e.id)).toList();
+    return [..._seed, ..._saved]
+        .where((e) => !_deletedIds.contains(e.id))
+        .toList();
+  }
+
+  @override
+  Future<ScanHistoryEntry> saveScan(
+    ScanResult result, {
+    Uint8List? thumbnail,
+  }) async {
+    await Future<void>.delayed(delay ~/ 3);
+    if (!await authService.isLoggedIn()) {
+      throw const ScanHistoryException('Please log in to save scans.');
+    }
+    final entry = ScanHistoryEntry(
+      id: 'saved-${_saved.length + 1}',
+      result: result,
+      scannedAt: DateTime.now(),
+      thumbnail: thumbnail,
+    );
+    _saved.add(entry);
+    return entry;
   }
 
   @override
@@ -100,5 +130,8 @@ class MockScanHistoryRepository implements ScanHistoryRepository {
   }
 
   @override
-  void clear() => _deletedIds.clear();
+  void clear() {
+    _deletedIds.clear();
+    _saved.clear();
+  }
 }

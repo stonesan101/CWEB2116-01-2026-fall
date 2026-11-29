@@ -43,7 +43,7 @@ adb reverse tcp:8080 tcp:8080
 flutter run
 ```
 
-Log in, tap Start Scanning, frame a card and tap Find Card. The Result screen shows the card's picture, name, set,
+Tap Start Scanning (no login needed), frame a card and tap Find Card. The Result screen shows the card's picture, name, set,
 number and confidence from `https://api.tcgdex.net/v2/en/cards/<cardId>`. A card scoring below the model's unknown
 threshold shows "We couldn't recognise this card" with Retake. To scan without a real card on the emulator, start it
 with a card photo on the virtual-scene wall:

@@ -23,6 +23,7 @@ Future<Request> _upload({
   List<http.MultipartFile>? files,
   Map<String, String> fields = const {},
   String? token,
+  bool guest = false,
 }) async {
   final multipart = http.MultipartRequest(
       'POST', Uri.parse('http://localhost/api/identify'))
@@ -35,7 +36,7 @@ Future<Request> _upload({
     headers: {
       ...multipart.headers,
       'content-length': '${body.length}',
-      'authorization': 'Bearer ${token ?? _token()}',
+      if (!guest) 'authorization': 'Bearer ${token ?? _token()}',
     },
     body: body,
   );
@@ -109,11 +110,58 @@ void main() {
     expect(after, before);
   });
 
-  test('requires a bearer token', () async {
+  // Story #48: guests can scan without logging in.
+  test('identifies an image for a guest with no token', () async {
+    final (status, body) = await _send(await _upload(guest: true));
+    expect(status, 200);
+    expect(body['success'], isTrue);
+  });
+
+  test('still checks the upload for a guest', () async {
     final request = Request('POST', Uri.parse('http://localhost/api/identify'));
     final (status, body) = await _send(request);
+    expect(status, 415);
+    expect(_errorCode(body), 'UNSUPPORTED_MEDIA_TYPE');
+  });
+
+  test('rate limits guests', () async {
+    final limiter = GuestRateLimiter(maxRequests: 2);
+    Future<int> scan({bool guest = true}) async {
+      final response = await handleIdentify(await _upload(guest: guest), _secret,
+          guestLimiter: limiter);
+      return response.statusCode;
+    }
+
+    expect(await scan(), 200);
+    expect(await scan(), 200);
+    final response = await handleIdentify(await _upload(guest: true), _secret,
+        guestLimiter: limiter);
+    expect(response.statusCode, 429);
+    final body = jsonDecode(await response.readAsString());
+    expect(_errorCode(body), 'RATE_LIMITED');
+
+    // Signed-in users are not limited.
+    expect(await scan(guest: false), 200);
+  });
+
+  test('guest limit resets after the window', () {
+    var now = DateTime(2026, 11, 28, 12);
+    final limiter = GuestRateLimiter(maxRequests: 1, clock: () => now);
+
+    expect(limiter.allow('1.2.3.4'), isTrue);
+    expect(limiter.allow('1.2.3.4'), isFalse);
+    expect(limiter.allow('5.6.7.8'), isTrue, reason: 'each client has its own limit');
+
+    now = now.add(const Duration(minutes: 1));
+    expect(limiter.allow('1.2.3.4'), isTrue);
+  });
+
+  test('rejects an authorization header that is not a bearer token', () async {
+    final upload = await _upload(guest: true);
+    final request = upload.change(headers: {'authorization': 'Basic abc'});
+    final (status, body) = await _send(request);
     expect(status, 401);
-    expect(_errorCode(body), 'AUTH_REQUIRED');
+    expect(_errorCode(body), 'AUTH_INVALID');
   });
 
   test('rejects an invalid token', () async {
