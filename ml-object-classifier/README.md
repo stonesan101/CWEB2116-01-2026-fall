@@ -34,6 +34,37 @@ The script refuses to overwrite an existing version unless `--overwrite` is pass
 bump `model_version` and re-run `train_matcher.py`. It picks up `val.csv` / `test.csv` automatically, and the results
 switch from `"eval_source": "synthetic"` to `"real_photos"`.
 
+## Two sets: Mega Evolution (Story #73)
+`config/dataset.yaml` lists `sv03.5` (Scarlet & Violet 151) and `me01` (Mega Evolution, printed "MEG EN"). Results are
+also given per set (`*_by_set`), with the images matched to a card from the other set (`*_cross_set_*`) and the cards
+whose name is in both sets (`*_same_name_cards`). `eval_source_by_set` says which sets have real photos.
+
+### Completion report: card-matcher-v0.4.0 (2026-11-30), Mega Evolution added
+| | v0.3.0, sv03.5 | **v0.4.0, sv03.5** | **v0.4.0, me01** |
+|---|---|---|---|
+| Real photos, val / test top-1 | 15/15 / 15/15 | **15/15 / 15/15** | none yet |
+| Stress images | 1,035 | 1,035 (the same files) | 940 |
+| Stress top-1 / top-5 | 0.999 / 1.000 | **0.999 / 1.000** | **1.000 / 1.000** (synthetic-only) |
+| Stress: right card but "unknown" | 0.29% | 0.48% (5 images, was 3) | 0.21% (2 images) |
+| Stress: wrong card accepted | 0.0% | **0.0%** | **0.0%** |
+| Cards below 100% on the stress set | Snorlax `sv03.5-143`, 4/5 | Nidoran♀ `sv03.5-029`, 4/5, once taken for `sv03.5-030` (rejected) | none |
+
+Cross-set confusions: **0 of 1,975** stress images were matched to a card from the other set, so none were accepted and
+there are no confused pairs. All 16 names found in both sets (Bulbasaur, Ivysaur, Exeggcute, Exeggutor, Tangela, Vulpix,
+Magnemite, Magneton, Abra, Kadabra, Sandshrew, Sandslash, Onix, Spearow, Fearow, Switch) score 100% on every card.
+
+| Field | Value |
+|---|---|
+| Dataset | tcgdex-ref-v2, sv03.5 207 + me01 188 = 395 cards, 0 skipped (manifest `6d12d2b6…9486f`) |
+| Training images | 8,295 (395 reference + 7,900 phone-v2, seed 42); stress 1,975 (seed 1049, intensity 1.25) |
+| Model | ResNet-18, ImageNet weights, fine-tuned 8 epochs (last epoch loss 0.047, accuracy 0.997) |
+| Unknown threshold | 0.863 (val margin, 15 sv03.5 photos) |
+| Run time | 4,455 s on the clock, CPU (Ryzen 7 7840HS). The laptop slept for about 28 minutes of that (lid closed), so about 47 minutes awake |
+| Peak memory | 3,538 MB (of 32 GB) |
+| Model SHA-256 | `00202a57…e0c57` |
+| Location | `C:\ml-artifacts\models\card-matcher-v0.4.0\`, results in `C:\ml-artifacts\results\card-matcher-v0.4.0\` |
+| Known limitations | me01 is a **synthetic-only** estimate until physical cards are photographed (see `docs/DATASET.md`), and the threshold was picked without any me01 photo. The stress copies come from the same generator and source images as the training copies, so they say little about holo shine or sleeves. The set code in the corner can't be read at 224×224: a reprint with the same art from a set that isn't indexed can be accepted as the wrong card. |
+
 ## Recognising every card (Story #49)
 Real photos only cover the cards someone photographed. `augment.py` now has a `phone-v2` profile (cut-off edges, motion
 blur, sensor noise, shadows, warm/cool casts, screen moiré, low-res resampling) and makes 20 copies per card.
