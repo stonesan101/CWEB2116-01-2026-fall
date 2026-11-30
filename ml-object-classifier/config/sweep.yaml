@@ -1,0 +1,10 @@
+# Parameter runs of Story #77 (src/sweep_matcher.py). Each run changes these settings of card_matcher:
+# in training.yaml. Judged on val and the stress set only. A new idea gets a new run name.
+name: story77
+runs:
+  base: {}                              # 8 epochs, lr 1e-4, crops from 0.6, 224 px
+  small-cards: {crop_scale_min: 0.3}    # random crops down to 30%
+  photo-weight-5: {photo_weight: 5}     # the 21 real training photos shown 5 times per epoch
+  lr-low: {learning_rate: 0.00005, fine_tune_epochs: 12}
+  lr-high: {learning_rate: 0.0003}
+  big-image: {image_size: 288, crop_scale_min: 0.4}
