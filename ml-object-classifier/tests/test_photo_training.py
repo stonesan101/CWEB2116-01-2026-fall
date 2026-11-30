@@ -30,7 +30,15 @@ def snapshot(root):
 
 # 12. check_photos puts a listed card's photos in train only
 
-def test_no_training_cards_by_default():
+FIVE = ["me01-031", "me01-033", "me01-043", "me01-048", "me01-064"]
+
+
+def test_the_five_agreed_cards_are_listed():
+    cfg = yaml.safe_load((ROOT / "config" / "dataset.yaml").read_text(encoding="utf-8"))
+    assert sorted(cfg["photos"]["train_cards"]) == FIVE
+
+
+def test_both_configs_list_the_same_training_cards():
     cfg = yaml.safe_load((ROOT / "config" / "dataset.yaml").read_text(encoding="utf-8"))
     training = yaml.safe_load((ROOT / "config" / "training.yaml").read_text(encoding="utf-8"))
     assert cfg["photos"]["train_cards"] == training["card_matcher"]["train_photo_cards"]
