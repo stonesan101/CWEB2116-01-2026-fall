@@ -1,0 +1,46 @@
+{
+ "cardCount": {
+  "firstEd": 0,
+  "holo": 105,
+  "normal": 131,
+  "official": 132,
+  "reverse": 123,
+  "total": 188
+ },
+ "cards": [
+  {
+   "id": "me01-001",
+   "image": "https://assets.tcgdex.net/en/me/me01/001",
+   "localId": "001",
+   "name": "Bulbasaur"
+  },
+  {
+   "id": "me01-003",
+   "image": "https://assets.tcgdex.net/en/me/me01/003",
+   "localId": "003",
+   "name": "Mega Venusaur ex"
+  },
+  {
+   "id": "me01-188",
+   "image": "https://assets.tcgdex.net/en/me/me01/188",
+   "localId": "188",
+   "name": "Mega Lucario ex"
+  }
+ ],
+ "id": "me01",
+ "legal": {
+  "expanded": true,
+  "standard": false
+ },
+ "logo": "https://assets.tcgdex.net/en/me/me01/logo",
+ "name": "Mega Evolution",
+ "releaseDate": "2025-09-26",
+ "serie": {
+  "id": "me",
+  "name": "Mega Evolution"
+ },
+ "symbol": "https://assets.tcgdex.net/univ/me/me01/symbol",
+ "abbreviation": {
+  "official": "MEG"
+ }
+}

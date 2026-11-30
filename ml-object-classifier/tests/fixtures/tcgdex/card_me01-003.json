@@ -1,0 +1,19 @@
+{
+ "category": "Pokemon",
+ "id": "me01-003",
+ "image": "https://assets.tcgdex.net/en/me/me01/003",
+ "localId": "003",
+ "name": "Mega Venusaur ex",
+ "rarity": "Double rare",
+ "set": {
+  "cardCount": {
+   "official": 132,
+   "total": 188
+  },
+  "id": "me01",
+  "logo": "https://assets.tcgdex.net/en/me/me01/logo",
+  "name": "Mega Evolution",
+  "symbol": "https://assets.tcgdex.net/univ/me/me01/symbol"
+ },
+ "regulationMark": "I"
+}

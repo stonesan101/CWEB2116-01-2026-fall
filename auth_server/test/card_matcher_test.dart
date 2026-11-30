@@ -134,6 +134,28 @@ void main() {
       });
     });
 
+    test('#73 a Mega Evolution card id goes through unchanged', () async {
+      final (status, body) = await _identifyWith(FakeMatcher((_) async =>
+          http.Response(
+              jsonEncode({
+                'cardId': 'me01-003',
+                'name': 'Mega Venusaur ex',
+                'score': 0.95,
+                'known': true,
+                'modelVersion': 'card-matcher-v0.4.0',
+              }),
+              200)));
+
+      expect(status, 200);
+      expect((body['data'] as Map<String, dynamic>)['result'], {
+        'label': 'Mega Venusaur ex',
+        'confidence': 0.95,
+        'modelVersion': 'card-matcher-v0.4.0',
+        'cardId': 'me01-003',
+        'known': true,
+      });
+    });
+
     test('CARD_MATCHER_URL is read from the environment', () {
       expect(cardMatcherUrlFromEnv({'CARD_MATCHER_URL': 'http://10.0.0.5:9000'}),
           Uri.parse('http://10.0.0.5:9000'));

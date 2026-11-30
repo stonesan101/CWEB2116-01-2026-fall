@@ -37,6 +37,24 @@ const knownMatch = ScanResult(
   known: true,
 );
 
+const megaVenusaur = CardDetails(
+  id: 'me01-003',
+  name: 'Mega Venusaur ex',
+  setName: 'Mega Evolution',
+  number: '003/132',
+  rarity: 'Double rare',
+  imageUrl: 'https://assets.tcgdex.net/en/me/me01/003/high.png',
+);
+
+const megaMatch = ScanResult(
+  objectName: 'Mega Venusaur ex',
+  confidence: 0.95,
+  category: 'Pokémon Card',
+  description: '',
+  cardId: 'me01-003',
+  known: true,
+);
+
 const unknownMatch = ScanResult(
   objectName: 'unknown',
   confidence: 0.61,
@@ -270,5 +288,30 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
     }
+  });
+
+  testWidgets('R10 (#73) a Mega Evolution card shows its details on small and large screens',
+      (tester) async {
+    for (final size in const [Size(320, 568), Size(568, 320), Size(1280, 800), Size(800, 1280)]) {
+      String? asked;
+      await openResult(tester, result: megaMatch, size: size, loader: (id) async {
+        asked = id;
+        return megaVenusaur;
+      });
+      expect(asked, 'me01-003');
+      final text = await shownText(tester);
+      expect(text, contains('Mega Venusaur ex'), reason: '$size');
+      expect(text, contains('Mega Evolution · 003/132'), reason: '$size');
+      expect(text, contains('Double rare'), reason: '$size');
+      expect(tester.takeException(), isNull, reason: '$size');
+    }
+  });
+
+  testWidgets('R11 (#73) a Mega Evolution match stays on screen when TCGdex is down',
+      (tester) async {
+    await openResult(tester, result: megaMatch, loader: (_) async => null);
+    expect(find.text('Mega Venusaur ex'), findsOneWidget);
+    expect(find.text("We couldn't recognise this card"), findsNothing);
+    expect(find.widgetWithText(OutlinedButton, 'Try again'), findsOneWidget);
   });
 }

@@ -58,6 +58,34 @@ void main() {
     expect(details.rarity, isNull);
   });
 
+  test('#73 accepts a Mega Evolution card id', () async {
+    late Uri asked;
+    final details = await _api((request) async {
+      asked = request.url;
+      return http.Response(
+          jsonEncode({
+            'id': 'me01-003',
+            'image': 'https://assets.tcgdex.net/en/me/me01/003',
+            'localId': '003',
+            'name': 'Mega Venusaur ex',
+            'rarity': 'Double rare',
+            'set': {
+              'cardCount': {'official': 132, 'total': 188},
+              'id': 'me01',
+              'name': 'Mega Evolution',
+            },
+          }),
+          200);
+    }).fetch('me01-003');
+
+    expect(asked.toString(), 'https://api.tcgdex.net/v2/en/cards/me01-003');
+    expect(details!.name, 'Mega Venusaur ex');
+    expect(details.setName, 'Mega Evolution');
+    expect(details.number, '003/132');
+    expect(details.rarity, 'Double rare');
+    expect(details.imageUrl, 'https://assets.tcgdex.net/en/me/me01/003/high.png');
+  });
+
   test('returns null on 404', () async {
     final details = await _api((_) async =>
         http.Response('{"status":404}', 404)).fetch('sv03.5-999');
