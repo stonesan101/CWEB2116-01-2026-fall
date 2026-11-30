@@ -38,6 +38,7 @@ card_matcher:
   seed: 42
   fine_tune_epochs: 8                  # 0 = use the pretrained backbone as is
   learning_rate: 0.0001
+  device: auto                         # auto = GPU if usable, else CPU; or cpu / cuda (#74)
   threshold: null                     # null = pick from validation: halfway between right and wrong
   threshold_percentile: 5             # scores, or this percentile of right scores if they overlap
   export_onnx: true

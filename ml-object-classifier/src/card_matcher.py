@@ -140,6 +140,37 @@ def build_backbone(architecture="resnet18", pretrained=True):
     return model.eval()
 
 
+class DeviceError(Exception):
+    """The requested training device can't be used; nothing was trained."""
+
+
+def _probe_device(device):
+    torch.zeros(1, device=device).add_(1)
+
+
+def pick_device(name="auto"):
+    """auto = the GPU if PyTorch can really use it, otherwise the CPU; cpu or cuda insists on one (#74)."""
+    if name not in ("auto", "cpu", "cuda"):
+        raise DeviceError(f"unknown device {name!r}; use auto, cpu or cuda")
+    cuda = torch.device("cuda")
+    if name == "cpu" or (name == "auto" and not torch.cuda.is_available()):
+        return torch.device("cpu")
+    if not torch.cuda.is_available():
+        raise DeviceError("device cuda: no NVIDIA GPU, or PyTorch is the CPU-only build (see setup.ps1 -Gpu)")
+    try:
+        _probe_device(cuda)
+    except RuntimeError as e:
+        if name == "cuda":
+            raise DeviceError("device cuda: the GPU cannot be used by this PyTorch; update the driver or PyTorch") from e
+        log.warning("The GPU cannot be used (%s); training on the CPU", type(e).__name__)
+        return torch.device("cpu")
+    return cuda
+
+
+def _device_of(model):
+    return next((p.device for p in model.parameters()), torch.device("cpu"))
+
+
 def image_transform(image_size):
     return transforms.Compose([
         transforms.Resize((image_size, image_size)),
@@ -155,31 +186,37 @@ def _open_rgb(path):
 
 @torch.no_grad()
 def embed(model, paths, image_size, batch_size=32):
-    """L2-normalised embeddings (float32, one row per path)."""
+    """L2-normalised embeddings (float32, one row per path), computed on the model's device."""
     model.eval()
+    device = _device_of(model)
     tf = image_transform(image_size)
     out = []
     for i in range(0, len(paths), batch_size):
         batch = torch.stack([tf(_open_rgb(p)) for p in paths[i:i + batch_size]])
-        out.append(nn.functional.normalize(model(batch), dim=1).numpy())
+        out.append(nn.functional.normalize(model(batch.to(device)), dim=1).cpu().numpy())
     return np.concatenate(out).astype(np.float32)
 
 
-def fine_tune(model, rows, epochs, image_size, batch_size=32, lr=1e-4, seed=42):
+def fine_tune(model, rows, epochs, image_size, batch_size=32, lr=1e-4, seed=42, checkpoint=None):
     """Train the backbone to tell the cards apart (temporary linear head over card ids).
 
     Uses random crops, rotation and color jitter on top of the #17 augmented images.
     The head is thrown away afterwards; only the backbone's embeddings are used.
+    Trains on the model's device. With a checkpoint (#74), progress is saved after every epoch and a
+    run that was interrupted continues after its last finished one; shuffling and augmentation draw
+    from CPU generators whose state is saved too, so the result doesn't depend on the interruption.
     Returns per-epoch {"epoch", "loss", "accuracy"}.
     """
     if epochs <= 0:
         return []
+    state = checkpoint.load() if checkpoint else None  # may refuse, so before the slow work
+    device = _device_of(model)
     cards = sorted({c for _, c in rows})
     targets = torch.tensor([cards.index(c) for _, c in rows])
     with torch.no_grad():
-        dim = model.eval()(torch.zeros(1, 3, image_size, image_size)).shape[1]
+        dim = model.eval()(torch.zeros(1, 3, image_size, image_size, device=device)).shape[1]
     torch.manual_seed(seed)
-    head = nn.Linear(dim, len(cards))
+    head = nn.Linear(dim, len(cards)).to(device)
     tf = transforms.Compose([
         transforms.RandomResizedCrop(image_size, scale=(0.6, 1.0), ratio=(0.6, 1.4)),
         transforms.RandomRotation(10),
@@ -195,12 +232,20 @@ def fine_tune(model, rows, epochs, image_size, batch_size=32, lr=1e-4, seed=42):
     loss_fn = nn.CrossEntropyLoss()
     gen = torch.Generator().manual_seed(seed)
     history = []
-    for epoch in range(1, epochs + 1):
+    if state:
+        model.load_state_dict(state["model"])
+        head.load_state_dict(state["head"])
+        opt.load_state_dict(state["optimizer"])
+        gen.set_state(state["shuffle_rng"])
+        torch.set_rng_state(state["rng"])
+        history = list(state["history"])
+        log.info("Continuing after epoch %d/%d", state["epoch"], epochs)
+    for epoch in range(len(history) + 1, epochs + 1):
         model.train()
         total_loss = correct = 0
         for batch in torch.randperm(len(rows), generator=gen).split(batch_size):
-            x = torch.stack([tf(images[i]) for i in batch.tolist()])
-            y = targets[batch]
+            x = torch.stack([tf(images[i]) for i in batch.tolist()]).to(device)
+            y = targets[batch].to(device)
             logits = head(model(x))
             loss = loss_fn(logits, y)
             opt.zero_grad()
@@ -212,6 +257,10 @@ def fine_tune(model, rows, epochs, image_size, batch_size=32, lr=1e-4, seed=42):
                         "accuracy": round(correct / len(rows), 4)})
         log.info("Fine-tune epoch %d/%d: loss %.4f, accuracy %.4f", epoch, epochs,
                  history[-1]["loss"], history[-1]["accuracy"])
+        if checkpoint:
+            checkpoint.save({"epoch": epoch, "model": model.state_dict(), "head": head.state_dict(),
+                             "optimizer": opt.state_dict(), "rng": torch.get_rng_state(),
+                             "shuffle_rng": gen.get_state(), "history": history})
     model.eval()
     return history
 
