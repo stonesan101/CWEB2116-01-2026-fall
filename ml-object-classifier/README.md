@@ -90,6 +90,60 @@ The sv03.5 photos are unchanged: 15/15 and 15/15, none unknown. Basic Fighting E
 A retake costs less than showing the wrong card, and 0.824 rescues no test photo, so it isn't worth it on this data.
 Note that re-running `train_matcher.py` now would pick a threshold from both sets' val photos.
 
+### Completion report: card-matcher-v0.5.0 (2026-11-30), trained on the photos of 5 cards: not recommended
+Same data, seed, epochs and synthetic images as v0.4.0, plus 21 real photos (both phones) of Chi-Yu 031, Corphish 033,
+Frosmoth 043, Raikou 048 and Xerneas 064. Scored on the same held-out photos (14 me01 cards, 46 photos; 30 sv03.5 photos)
+and the same stress set. **v0.4.0 stays the demo model.**
+
+| At each model's own cut-off | v0.4.0 (0.863) | v0.5.0 (0.825) |
+|---|---|---|
+| me01 val (20): right / right and accepted / wrong accepted | 18 / 13 / 0 | 18 / 16 / **1** |
+| me01 test (26): right / right and accepted / wrong accepted | **26** / 15 / 0 | 24 / **20** / 0 |
+| sv03.5 val and test (15 + 15): right and accepted | 15 + 15 | 15 + 15 |
+| Stress (1,975): right / "unknown" / wrong accepted | 1,974 / 7 / 0 | 1,974 / 1 / **1** |
+
+At the **same** cut-off, the models accept about the same number of photos, so the gain comes from the cut-off, not from
+the training photos:
+
+| me01, right and accepted (wrong accepted) | v0.4.0 | v0.5.0 |
+|---|---|---|
+| cut-off 0.863: val (20) / test (26) | 13 (0) / 15 (0) | 14 (**1**) / 16 (0) |
+| cut-off 0.825: val (20) / test (26) | 16 (1) / **21** (0) | 16 (1) / 20 (0) |
+| Average score of the right card, val / test | 0.840 / 0.872 | 0.846 / 0.877 |
+
+- **New errors in v0.5.0:** two test photos that v0.4.0 got right, one Kirlia taken for Xerneas 064 (a training card) at
+  0.810 and one Shedinja taken for Alakazam 056 at 0.739. Both were rejected. One wrong card is accepted in val: Lt. Surge's
+  Bargain as Daisy's Help `sv03.5-158`, at 0.879 (v0.4.0 scores it 0.842, also wrong, and rejects it).
+- **Marshadow and Shedinja** ("unknown" in v0.4.0): Marshadow's es_002 is accepted now (0.846 → 0.900), but both EV photos of
+  Marshadow are lower (0.756 → 0.717, 0.836 → 0.803). Shedinja's es_002 goes from 0.804 to 0.849 (accepted at 0.825), one
+  EV photo improves (0.771 → 0.793) and the other becomes wrong.
+- Its cut-off uses the percentile rule, because one wrong val match scores above some right ones.
+- Own card taken out of the index on the stress set: 9 of 1,975 images accepted as another card at 0.825 (v0.4.0: 0 at 0.863,
+  10 at 0.825).
+- Both models call all 4 Basic Fighting Energy photos "unknown".
+
+**What would help more: cropping to the card.** The matcher shrinks the whole photo to 224×224, so a small card loses its
+detail. EV's 26 held-out photos, cropped to the middle of the frame (a diagnostic on val and test, nothing shipped), at each
+model's own cut-off, right and accepted (wrong accepted):
+
+| Middle of the photo used | v0.4.0 (0.863) | v0.5.0 (0.825) |
+|---|---|---|
+| 100% (as now) | 10 (0) | 16 (1) |
+| 80% | 19 (0) | 26 (0) |
+| 65% | 24 (0) | 26 (0) |
+| 50% | 24 (0) | 26 (0) |
+
+Sideways photos: EV's two sideways Xerneas photos match the wrong card in v0.4.0 (rejected). Turned upright they match at
+0.804 and 0.839. Xerneas is a training card, so v0.5.0 can't be tested on them.
+
+| Field | Value |
+|---|---|
+| Training images | 8,316 (v0.4.0's 8,295 + 21 real photos), 8 epochs, seed 42 |
+| Run time / Peak memory | 3,105 s, CPU (8 threads) / 3,496 MB |
+| Model SHA-256 | `ec595067…9cf3c1` |
+| Location | `C:/ml-artifacts/models/card-matcher-v0.5.0/`, results in `C:/ml-artifacts/results/card-matcher-v0.5.0/` |
+| Known limitations | 46 held-out me01 photos, all in plastic holders, from two phones. Differences of one or two photos aren't proof. The test photos have now been looked at to compare models, so a later choice should use new photos. |
+
 ## Recognising every card (Story #49)
 Real photos only cover the cards someone photographed. `augment.py` now has a `phone-v2` profile (cut-off edges, motion
 blur, sensor noise, shadows, warm/cool casts, screen moiré, low-res resampling) and makes 20 copies per card.

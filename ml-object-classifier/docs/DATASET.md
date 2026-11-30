@@ -50,39 +50,37 @@ Each row is `path,card_id`, with the path relative to `data/card-ref/`. Photos a
 | Stress images (`stress/<card_id>/`, 5 per card) | 1,975 |
 
 ## Real phone photos
-**Mega Evolution (MEG, `me01`).** First batch, taken 2026-11-30: **19 physical cards E owns, 30 photos** (photographer `es`, phone `phone1`, 2268×4032). Every label was checked by eye against the reference image and the printed number. `check_photos.py` kept 30 and rejected 0; 1 byte-identical duplicate was left out before that. Split by card: 10 cards / 19 photos in val, 9 cards / 11 photos in test. The set 151 split didn't move. The other 169 cards have no photos, so their accuracy is still a synthetic-only estimate.
+**Mega Evolution (MEG, `me01`).** 2026-11-30: **19 physical cards, 67 photos** from 2 people and 2 phones. E (`es`, `phone1`, 2268×4032): 30 photos of all 19 cards. EV (`ev`, `iphone16`, 720×1280): 37 photos of 18 cards. Every label was checked by eye against the reference image and the printed number. `check_photos.py` kept all 67. Byte-identical copies were left out before that (1 of E's, 10 of EV's), and 9 of EV's unique files had GPS data, which was removed without re-encoding before they went into `photos/`. The other 169 me01 cards have no photos, so their accuracy is still a synthetic-only estimate.
 
-Two more photos, of the Basic Fighting Energy printed "MEE EN 006", aren't in `photos/` because that set (`mee`) isn't in the index. They were used once as a check that an unknown card is rejected.
+5 cards are used for training (all their photos, 21 in total, none in val or test): Chi-Yu 031, Corphish 033, Frosmoth 043, Raikou 048 and Xerneas 064. Left for val: 6 cards / 20 photos. Left for test: 8 cards / 26 photos. Two cards (Xerneas 064 and the Basic Fighting Energy) were photographed lying sideways by EV.
 
-Limits of this batch: one person and one phone; all cards are in plastic holders; most photos have flash glare; a second card shows behind the front one in several (Corphish, Chi-Yu, Frosmoth, Xerneas, Marshadow, Surfing Beach and others). No Mega ex, full-art or illustration rare cards.
+Four more photos, of the Basic Fighting Energy printed "MEE EN 006", aren't in `photos/` because that set (`mee`) isn't in the index. They were used as a check that an unknown card is rejected.
 
-| Card id | Name | Photos | Photographer / phone | Split |
+Limits: all cards are in plastic holders; flash glare in most of E's photos and some of EV's; a second card shows behind the front one in several of E's; the card is small in the frame in EV's, and some clothing shows at the edge. No Mega ex, full-art or illustration rare cards.
+
+| Card id | Name | es / phone1 | ev / iphone16 | Split |
 |---|---|---|---|---|
-| me01-001 | Bulbasaur | 1 | es / phone1 | test |
-| me01-007 | Tangrowth | 1 | es / phone1 | test |
-| me01-019 | Vulpix | 1 | es / phone1 | test |
-| me01-023 | Litleo | 2 | es / phone1 | test |
-| me01-031 | Chi-Yu | 2 | es / phone1 | val |
-| me01-033 | Corphish | 2 | es / phone1 | val |
-| me01-043 | Frosmoth | 2 | es / phone1 | val |
-| me01-045 | Magnemite | 1 | es / phone1 | test |
-| me01-048 | Raikou | 1 | es / phone1 | test |
-| me01-055 | Kadabra | 3 | es / phone1 | val |
-| me01-059 | Kirlia | 1 | es / phone1 | test |
-| me01-061 | Shedinja | 2 | es / phone1 | test |
-| me01-064 | Xerneas | 3 | es / phone1 | val |
-| me01-080 | Marshadow | 2 | es / phone1 | val |
-| me01-083 | Naclstack | 1 | es / phone1 | val |
-| me01-084 | Garganacl | 2 | es / phone1 | val |
-| me01-096 | Tinkatink | 1 | es / phone1 | val |
-| me01-120 | Lt. Surge's Bargain | 1 | es / phone1 | val |
-| me01-129 | Surfing Beach | 1 | es / phone1 | test |
+| me01-001 | Bulbasaur | 1 | 2 | test |
+| me01-007 | Tangrowth | 1 | 2 | test |
+| me01-019 | Vulpix | 1 | 2 | test |
+| me01-023 | Litleo | 2 | 2 | test |
+| me01-031 | Chi-Yu | 2 | 2 | train |
+| me01-033 | Corphish | 2 | 2 | train |
+| me01-043 | Frosmoth | 2 | 2 | train |
+| me01-045 | Magnemite | 1 | 2 | test |
+| me01-048 | Raikou | 1 | 3 | train |
+| me01-055 | Kadabra | 3 | 2 | val |
+| me01-059 | Kirlia | 1 | 2 | test |
+| me01-061 | Shedinja | 2 | 2 | test |
+| me01-064 | Xerneas | 3 | 2 | train |
+| me01-080 | Marshadow | 2 | 2 | val |
+| me01-083 | Naclstack | 1 | 2 | val |
+| me01-084 | Garganacl | 2 | 0 | val |
+| me01-096 | Tinkatink | 1 | 2 | val |
+| me01-120 | Lt. Surge's Bargain | 1 | 2 | val |
+| me01-129 | Surfing Beach | 1 | 2 | test |
 
-**Still needed:** at least 3 photos per card, by 2+ people on 2+ phones. Only 055 and 064 have 3 so far.
-- 1 more each (have 2): 023, 031, 033, 043, 061, 080, 084
-- 2 more each (have 1): 001, 007, 019, 045, 048, 059, 083, 096, 120, 129
-- For all 19: at least one photo from a second person and phone
-- Any Mega ex, full-art or illustration rare card, for example `photos/me01-003/es_pixel7_001.jpg`
+**Still needed:** photos of any Mega ex, full-art or illustration rare card (for example `photos/me01-003/es_pixel7_001.jpg`), at least 3 per card by 2+ people on 2+ phones, one more photo of 084, and EV's photo of 084.
 
 **Scarlet & Violet 151.** First batch, collected 2026-11-11: **30 cards, 1 photo each** (photographer `es`, phone `phone1`, 2268×4032). The cards were chosen evenly across set 151 to cover every rarity (see the checklist in `Pictures\Poki card photo set`). The photos were taken from the print sheet on a monitor, at varied angles and with some cards partly cut off.
 
@@ -92,7 +90,7 @@ Limits of this batch: one person and one phone; all cards are in plastic holders
 
 - Layout: `data/card-ref/photos/<card_id>/<initials>_<phone>_<nnn>.jpg`, for example `photos/sv03.5-025/es_pixel7_001.jpg`.
 - `src/check_photos.py` rejects unknown card ids and bad names, strips EXIF/GPS, and drops corrupt, duplicate and too-small photos. It then splits the photos by card into `val` and `test`.
-- Real photos are never used for training, with one exception (#73). The cards listed in both `photos.train_cards` (`dataset.yaml`) and `train_photo_cards` (`training.yaml`) have **all** their photos in `photos_clean/train/` and `train_photos.csv`, and none in val or test. `train_matcher.py` stops before training if any other photo gets in. Both lists are empty until the second photo batch arrives and E has seen the proposed cards.
+- Real photos are never used for training, with one exception (#73). The cards listed in both `photos.train_cards` (`dataset.yaml`) and `train_photo_cards` (`training.yaml`) have **all** their photos in `photos_clean/train/` and `train_photos.csv`, and none in val or test. `train_matcher.py` stops before training if any other photo gets in. E approved the 5 cards above on 2026-11-30, before training.
 - A model records the cards whose photos it trained on. `evaluate_matcher.py` refuses to score it on photos of those cards, and compares models on one CSV when `--model-dir` is repeated.
 
 | Card id | Photos | Photographer / phone | Split |
@@ -147,7 +145,8 @@ Pokémon card images and text are © Nintendo / Creatures / GAME FREAK / The Pok
 
 ## Known limitations
 - Only two sets (395 cards): Scarlet & Violet 151 and Mega Evolution. Cards from any other set aren't known.
-- 19 of the 188 me01 cards have real photos (30, one person, one phone). The other 169 are synthetic-only estimates. The unknown threshold (0.863) was picked from sv03.5 photos alone.
+- 19 of the 188 me01 cards have real photos (67, two people, two phones), and 5 of those are training cards. The other 169 are synthetic-only estimates. The unknown threshold of v0.4.0 (0.863) was picked from sv03.5 photos alone.
+- 46 me01 photos of 14 cards are held out. One or two photos either way don't prove a difference between two models.
 - TCGdex images are clean, flat scans. `phone-v2` (#49) adds tilt, rotation, glare, blur, motion blur, sensor noise, shadows, color casts, screen moiré, cards cut off by the frame edge, low-resolution resampling, lighting changes and plain backgrounds. It does not add sleeves, holo foil shine, fingers or real clutter, so accuracy on synthetic images (including the stress set) is an estimate. The real-photo test set is the honest number.
 - Reverse holo and other print variants share one id and one image.
 - Each card has a single reference image. Per-card classification won't scale to thousands of cards, so #18 should consider matching the nearest reference image instead.
