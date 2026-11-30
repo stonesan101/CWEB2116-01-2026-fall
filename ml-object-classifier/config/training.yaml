@@ -28,7 +28,7 @@ output:
 # Story #47: card matcher trained on the #17 TCGdex dataset (src/train_matcher.py).
 # Artifacts go to MODEL_ARTIFACT_DIR / RESULTS_DIR (default models/ and results/).
 card_matcher:
-  model_version: card-matcher-v0.4.0   # bump for every new run
+  model_version: card-matcher-v0.5.0   # bump for every new run
   dataset_version: tcgdex-ref-v2
   data_root: data/card-ref             # relative to ml-object-classifier/
   architecture: resnet18
@@ -36,7 +36,7 @@ card_matcher:
   image_size: 224
   batch_size: 32
   seed: 42
-  train_photo_cards: []                # #73: cards whose real photos may be trained on (see dataset.yaml)
+  train_photo_cards: [me01-031, me01-033, me01-043, me01-048, me01-064]  # #73: cards whose real photos may be trained on (see dataset.yaml)
   fine_tune_epochs: 8                  # 0 = use the pretrained backbone as is
   learning_rate: 0.0001
   threshold: null                     # null = pick from validation: halfway between right and wrong

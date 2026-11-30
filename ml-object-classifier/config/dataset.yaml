@@ -30,5 +30,5 @@ photos:
   seed: 42
   min_side: 224
   max_side: 1024
-  train_cards: []        # #73: all photos of these cards go to train_photos.csv, none to val/test.
+  train_cards: [me01-031, me01-033, me01-043, me01-048, me01-064]  # #73: all photos of these cards go to train_photos.csv, none to val/test.
                          # Must match card_matcher.train_photo_cards in training.yaml.
