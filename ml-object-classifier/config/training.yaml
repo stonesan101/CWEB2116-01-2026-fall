@@ -39,6 +39,7 @@ card_matcher:
   train_photo_cards: [me01-031, me01-033, me01-043, me01-048, me01-064]  # #73: cards whose real photos may be trained on (see dataset.yaml)
   fine_tune_epochs: 8                  # 0 = use the pretrained backbone as is
   learning_rate: 0.0001
+  device: auto                         # auto = GPU if usable, else CPU; or cpu / cuda (#74)
   threshold: null                     # null = pick from validation: halfway between right and wrong
   threshold_percentile: 5             # scores, or this percentile of right scores if they overlap
   export_onnx: true
