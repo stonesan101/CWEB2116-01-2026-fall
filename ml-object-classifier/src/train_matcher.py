@@ -124,6 +124,8 @@ def train(cfg, overwrite=False, fresh=False):
     epochs = int(cfg.get("fine_tune_epochs", 0))
     history = fine_tune(model, ds.splits["train"], epochs, size, batch,
                         cfg.get("learning_rate", 1e-4), cfg.get("seed", 42), checkpoint)
+    if checkpoint:
+        start -= checkpoint.seconds_before  # training_seconds also counts the passes of an interrupted run
 
     def embed_split(split):
         rows = ds.splits[split]
@@ -173,6 +175,9 @@ def train(cfg, overwrite=False, fresh=False):
     results = {
         "model_version": version,
         "dataset_version": cfg.get("dataset_version", ""),
+        "device": device.type,
+        "gpu_name": gpu_name,
+        "resumed_from_epoch": checkpoint.resumed_from if checkpoint else None,
         "manifest_sha256": ds.manifest_sha256,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "eval_source": ds.eval_source,
@@ -184,9 +189,6 @@ def train(cfg, overwrite=False, fresh=False):
         "variants_per_card": ds.augment.get("variants_per_card"),
         "fine_tune_epochs": epochs,
         "fine_tune_history": history,
-        "device": device.type,
-        "gpu_name": gpu_name,
-        "resumed_from_epoch": checkpoint.resumed_from if checkpoint else None,
         "card_count": len(ds.names),
         "image_counts": counts,
         "val_top1": round(val["top1"], 4),
@@ -198,7 +200,7 @@ def train(cfg, overwrite=False, fresh=False):
         "test_misses": test["misses"],
         "test_correct_but_unknown": unknown,
         **stress,
-        "training_seconds": round(time.time() - start + (checkpoint.seconds_before if checkpoint else 0), 1),
+        "training_seconds": round(time.time() - start, 1),
         "model_sha256": _sha256(model_dir / "backbone.pt"),
         "index_sha256": _sha256(model_dir / "index.npy"),
     }
