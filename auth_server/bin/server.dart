@@ -4,18 +4,22 @@ import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart';
 import 'package:shelf_router/shelf_router.dart';
 import 'dart:convert';
-import '../../lib/screens/auth/user_store.dart';
+import 'package:flutter_application_1/screens/auth/user_store.dart';
 import 'package:bcrypt/bcrypt.dart';
 import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
 import 'card_matcher.dart';
+import 'db_config.dart';
 import 'identify.dart';
+import 'mysql_user_store.dart';
+import 'store_errors.dart';
 
 late final SecretKey _jwtSecret;
 
 /// Sends scans to the card-recognition service (Story #53).
 late final ImageClassifier _classifyCard;
 
-late final InMemoryUserStore _userStore;
+/// MySQL when DB_HOST is set (Story #12), otherwise in memory.
+late final UserStore _userStore;
 
 // Routing
 final _router = Router()
@@ -25,6 +29,8 @@ final _router = Router()
   ..post('/login', _loginHandler)
   ..get('/me', _meHandler)
   ..get('/admin', _adminHandler)
+  ..patch('/api/account', _updateAccountHandler)
+  ..delete('/api/account', _deleteAccountHandler)
   ..post('/api/identify', (Request req) => handleIdentify(req, _jwtSecret, classify: _classifyCard));
 
 Response _rootHandler(Request req) {
@@ -50,6 +56,12 @@ Future<Response> _registerHandler(Request req) async {
   if (password == null || password.isEmpty || email == null || email.isEmpty || name == null || name.isEmpty)
   {
     return Response.badRequest(body: jsonEncode({'error': 'All fields are required'}));
+  }
+
+  // Same limits as the users table, so the database never rejects them.
+  if (email.trim().length > 255 || name.trim().length > 100)
+  {
+    return Response.badRequest(body: jsonEncode({'error': 'Email or name is too long'}));
   }
 
   if (await _userStore.exists(email))
@@ -161,6 +173,64 @@ Future<Response> _adminHandler(Request req) async {
   return Response.ok(jsonEncode({'message': 'Welcome, admin'}));
 }
 
+/// The email in a valid bearer token, or null.
+String? _emailFromToken(Request req) {
+  final authHeader = req.headers['authorization'];
+  if (authHeader == null || !authHeader.startsWith('Bearer ')) return null;
+  try {
+    final email = JWT.verify(authHeader.substring(7), _jwtSecret).payload['email'];
+    return email is String ? email : null;
+  } on JWTException {
+    return null;
+  }
+}
+
+Future<Map<String, dynamic>?> _jsonBody(Request req) async {
+  try {
+    final data = jsonDecode(await req.readAsString());
+    return data is Map<String, dynamic> ? data : null;
+  } on FormatException {
+    return null;
+  }
+}
+
+/// `PATCH /api/account` with `{"name": "..."}`: changes the signed-in user's
+/// display name (Story #12, update).
+Future<Response> _updateAccountHandler(Request req) async {
+  final email = _emailFromToken(req);
+  if (email == null) {
+    return Response.unauthorized(jsonEncode({'error': 'Invalid or missing token'}));
+  }
+  final name = (await _jsonBody(req))?['name'];
+  if (name is! String || name.trim().isEmpty || name.trim().length > 100) {
+    return Response.badRequest(body: jsonEncode({'error': 'Name must be 1 to 100 characters'}));
+  }
+  if (!await _userStore.updateName(email, name.trim())) {
+    return Response.notFound(jsonEncode({'error': 'Account not found'}));
+  }
+  return Response.ok(jsonEncode({'message': 'Account updated', 'name': name.trim()}));
+}
+
+/// `DELETE /api/account` with `{"password": "..."}`: deletes the signed-in
+/// user's account (Story #12, delete). The password is checked again so a
+/// stolen token alone can't delete an account.
+Future<Response> _deleteAccountHandler(Request req) async {
+  final email = _emailFromToken(req);
+  if (email == null) {
+    return Response.unauthorized(jsonEncode({'error': 'Invalid or missing token'}));
+  }
+  final password = (await _jsonBody(req))?['password'];
+  if (password is! String || password.isEmpty) {
+    return Response.badRequest(body: jsonEncode({'error': 'Password is required'}));
+  }
+  final hash = await _userStore.getPasswordHash(email);
+  if (hash == null || !BCrypt.checkpw(password, hash)) {
+    return Response.unauthorized(jsonEncode({'error': 'Invalid credentials'}));
+  }
+  await _userStore.delete(email);
+  return Response(204);
+}
+
 Response _echoHandler(Request request) {
   final message = request.params['message'];
   return Response.ok(jsonEncode({'message': '$message\n'}));
@@ -199,6 +269,7 @@ void main(List<String> args) async {
   final handler = Pipeline()
       .addMiddleware(logRequests())
       .addMiddleware(_corsHeaders())
+      .addMiddleware(handleStoreErrors())
       .addHandler(_router.call);
 
   // Reads PORT from the environment if set, otherwise defaults to 8080
@@ -209,7 +280,31 @@ void main(List<String> args) async {
     .map((e) => e.trim())
     .where((e) => e.isNotEmpty)
     .toSet();
+
+  // MySQL when DB_HOST is set, in the environment or auth_server/.env.
+  final env = loadEnv(
+      Platform.environment, File.fromUri(Platform.script.resolve('../.env')));
+  final DbConfig? db;
+  try {
+    db = DbConfig.fromEnv(env);
+  } on FormatException catch (e) {
+    stderr.writeln('Database settings are invalid: ${e.message}');
+    exit(1);
+  }
+  if (db == null) {
     _userStore = InMemoryUserStore(admins: adminEmails);
+    stderr.writeln('Users: in memory (set DB_HOST to use MySQL)');
+  } else {
+    final store = MySqlUserStore(db);
+    try {
+      await store.ping();
+    } on UserStoreUnavailable catch (e) {
+      stderr.writeln('Could not connect to MySQL: ${e.reason}');
+      exit(1);
+    }
+    _userStore = store;
+    stderr.writeln('Users: MySQL $db');
+  }
 
   final server = await serve(handler, ip, port);
   // server_test.dart's setUp() waits on the first stdout line to know the
