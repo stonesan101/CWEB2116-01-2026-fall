@@ -1,6 +1,10 @@
 """Build and evaluate the card matcher on the #17 card dataset (Story #47).
 
-Usage: python src/train_matcher.py --config config/training.yaml [--overwrite]
+Usage: python src/train_matcher.py --config config/training.yaml [--overwrite] [--fresh]
+                                   [--device auto|cpu|cuda]
+
+Uses the NVIDIA GPU when PyTorch can (#74). Progress is saved after every fine-tune pass: after an
+interruption, run the same command again to continue (--fresh starts over instead).
 
 Reads the `card_matcher:` section of the config. Steps:
   1. Load and check manifest.csv + train/val/test.csv (stops before any work on bad data).
@@ -31,6 +35,8 @@ import torch
 import yaml
 
 sys.path.insert(0, str(Path(__file__).parent))
+from card_matcher import DeviceError, pick_device  # noqa: E402
+from checkpoint import CheckpointError, TrainCheckpoint, data_fingerprint  # noqa: E402
 from card_matcher import (CardIndex, DatasetError, build_backbone, embed, evaluate,  # noqa: E402
                           fine_tune, load_dataset, per_card_report, pick_threshold)
 
@@ -79,8 +85,25 @@ def _export_onnx(model, image_size, path):
         return None
 
 
-def train(cfg, overwrite=False):
+def _open_checkpoint(cfg, ds, folder, fresh):
+    """Where this run saves its progress; only a run with the same settings and images may continue it."""
+    if int(cfg.get("fine_tune_epochs", 0)) <= 0:
+        return None
+    fingerprint = {key: cfg.get(key, default) for key, default in (
+        ("architecture", "resnet18"), ("pretrained", True), ("image_size", 224), ("batch_size", 32),
+        ("seed", 42), ("learning_rate", 1e-4), ("fine_tune_epochs", 0))}
+    fingerprint["training_images"] = data_fingerprint(ds.splits["train"], Path(cfg["data_root"]))[:12]
+    checkpoint = TrainCheckpoint(folder, fingerprint)
+    if fresh:
+        checkpoint.discard()
+    return checkpoint
+
+
+def train(cfg, overwrite=False, fresh=False):
     start = time.time()
+    device = pick_device(cfg.get("device") or "auto")
+    gpu_name = torch.cuda.get_device_name(device) if device.type == "cuda" else None
+    log.info("Training on %s", gpu_name or "the CPU")
     version = cfg["model_version"]
     model_dir = Path(os.environ.get("MODEL_ARTIFACT_DIR") or PROJECT_DIR / "models") / version
     results_dir = Path(os.environ.get("RESULTS_DIR") or PROJECT_DIR / "results") / version
@@ -96,10 +119,11 @@ def train(cfg, overwrite=False):
 
     _set_seed(cfg.get("seed", 42))
     size, batch = cfg.get("image_size", 224), cfg.get("batch_size", 32)
-    model = build_backbone(cfg.get("architecture", "resnet18"), cfg.get("pretrained", True))
+    model = build_backbone(cfg.get("architecture", "resnet18"), cfg.get("pretrained", True)).to(device)
+    checkpoint = _open_checkpoint(cfg, ds, model_dir.parent / "checkpoints" / version, fresh)
     epochs = int(cfg.get("fine_tune_epochs", 0))
     history = fine_tune(model, ds.splits["train"], epochs, size, batch,
-                        cfg.get("learning_rate", 1e-4), cfg.get("seed", 42))
+                        cfg.get("learning_rate", 1e-4), cfg.get("seed", 42), checkpoint)
 
     def embed_split(split):
         rows = ds.splits[split]
@@ -136,6 +160,7 @@ def train(cfg, overwrite=False):
         if folder.exists():
             shutil.rmtree(folder)
         _secure_dir(folder)
+    model.cpu()  # what is saved must load on a machine without a GPU
     torch.save(model.state_dict(), model_dir / "backbone.pt")
     index.save(model_dir)
     onnx_name = _export_onnx(model, size, model_dir / "backbone.onnx") if cfg.get("export_onnx", True) else None
@@ -159,6 +184,9 @@ def train(cfg, overwrite=False):
         "variants_per_card": ds.augment.get("variants_per_card"),
         "fine_tune_epochs": epochs,
         "fine_tune_history": history,
+        "device": device.type,
+        "gpu_name": gpu_name,
+        "resumed_from_epoch": checkpoint.resumed_from if checkpoint else None,
         "card_count": len(ds.names),
         "image_counts": counts,
         "val_top1": round(val["top1"], 4),
@@ -170,12 +198,14 @@ def train(cfg, overwrite=False):
         "test_misses": test["misses"],
         "test_correct_but_unknown": unknown,
         **stress,
-        "training_seconds": round(time.time() - start, 1),
+        "training_seconds": round(time.time() - start + (checkpoint.seconds_before if checkpoint else 0), 1),
         "model_sha256": _sha256(model_dir / "backbone.pt"),
         "index_sha256": _sha256(model_dir / "index.npy"),
     }
     (results_dir / "training_results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
     _secure_files(results_dir)
+    if checkpoint:
+        checkpoint.discard()
     log.info("Saved %s (model sha256 %s)", version, results["model_sha256"][:16])
     return results
 
@@ -193,10 +223,19 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", type=Path, default=PROJECT_DIR / "config" / "training.yaml")
     ap.add_argument("--overwrite", action="store_true", help="replace an existing model version")
+    ap.add_argument("--device", choices=("auto", "cpu", "cuda"), help="overrides device: in the config")
+    ap.add_argument("--fresh", action="store_true", help="discard saved progress and start from pass 1")
     a = ap.parse_args(argv)
     try:
-        results = train(load_config(a.config), overwrite=a.overwrite)
-    except (DatasetError, VersionExists) as e:
+        cfg = load_config(a.config)
+        if a.device:
+            cfg["device"] = a.device
+        results = train(cfg, overwrite=a.overwrite, fresh=a.fresh)
+    except torch.cuda.OutOfMemoryError:
+        log.error("The GPU ran out of memory. Run again with --device cpu to continue from the last saved pass, "
+                  "or lower batch_size in the config and start over with --fresh")
+        return 1
+    except (DatasetError, DeviceError, CheckpointError, VersionExists) as e:
         log.error("%s", e)
         return 1
     print(json.dumps({k: v for k, v in results.items() if k != "test_misses"}, indent=2))
