@@ -90,7 +90,7 @@ Limits: all cards are in plastic holders; flash glare in most of E's photos and 
 
 - Layout: `data/card-ref/photos/<card_id>/<initials>_<phone>_<nnn>.jpg`, for example `photos/sv03.5-025/es_pixel7_001.jpg`.
 - `src/check_photos.py` rejects unknown card ids and bad names, strips EXIF/GPS, and drops corrupt, duplicate and too-small photos. It then splits the photos by card into `val` and `test`.
-- Real photos are never used for training, with one exception (#73). The cards listed in both `photos.train_cards` (`dataset.yaml`) and `train_photo_cards` (`training.yaml`) have **all** their photos in `photos_clean/train/` and `train_photos.csv`, and none in val or test. `train_matcher.py` stops before training if any other photo gets in. E approved the 5 cards above on 2026-11-30, before training.
+- Real photos are never used for training, with one exception (#73). The cards listed in both `photos.train_cards` (`dataset.yaml`) and `train_photo_cards` (`training.yaml`) have **all** their photos in `photos_clean/train/` and `train_photos.csv`, and none in val or test. `train_matcher.py` stops before training if any other photo gets in. E asked Claude to pick the cards and explain the choice (2026-11-30); the reasons are on #73.
 - A model records the cards whose photos it trained on. `evaluate_matcher.py` refuses to score it on photos of those cards, and compares models on one CSV when `--model-dir` is repeated.
 
 | Card id | Photos | Photographer / phone | Split |
