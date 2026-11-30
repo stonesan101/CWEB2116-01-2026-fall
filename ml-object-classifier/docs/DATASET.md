@@ -33,7 +33,7 @@ One class per card: the label is the TCGdex card id (for example `sv03.5-025` is
 | Test | `test.csv` | Cleaned real phone photos, for the other half of the cards |
 | Stress (#49) | `stress.csv` | 5 hard synthetic `phone-v2` copies of **every** card (1,975 images: 1,035 sv03.5 and 940 me01, `make_stress_set.py`), own seed, never trained on |
 
-Each row is `path,card_id`, with the path relative to `data/card-ref/`. Photos are split by card, so a card's photos are never in both val and test. Real photos and stress images are never in train: `train_matcher.py` stops if a `train.csv` path is under `photos/`, `photos_clean/` or `stress/`, or is also listed in val, test or stress.
+Each row is `path,card_id`, with the path relative to `data/card-ref/`. Photos are split by card, so a card's photos are never in both val and test. Stress images are never in train, and neither are real photos except those of listed training cards (see Real phone photos): `train_matcher.py` stops if a `train.csv` path is under `photos/`, `photos_clean/` or `stress/`, or is also listed in val, test or stress.
 
 ## Approval
 - Approved by: TODO (instructor)
@@ -92,7 +92,8 @@ Limits of this batch: one person and one phone; all cards are in plastic holders
 
 - Layout: `data/card-ref/photos/<card_id>/<initials>_<phone>_<nnn>.jpg`, for example `photos/sv03.5-025/es_pixel7_001.jpg`.
 - `src/check_photos.py` rejects unknown card ids and bad names, strips EXIF/GPS, and drops corrupt, duplicate and too-small photos. It then splits the photos by card into `val` and `test`.
-- Real photos are never used for training.
+- Real photos are never used for training, with one exception (#73). The cards listed in both `photos.train_cards` (`dataset.yaml`) and `train_photo_cards` (`training.yaml`) have **all** their photos in `photos_clean/train/` and `train_photos.csv`, and none in val or test. `train_matcher.py` stops before training if any other photo gets in. Both lists are empty until the second photo batch arrives and E has seen the proposed cards.
+- A model records the cards whose photos it trained on. `evaluate_matcher.py` refuses to score it on photos of those cards, and compares models on one CSV when `--model-dir` is repeated.
 
 | Card id | Photos | Photographer / phone | Split |
 |---|---|---|---|

@@ -36,6 +36,7 @@ card_matcher:
   image_size: 224
   batch_size: 32
   seed: 42
+  train_photo_cards: []                # #73: cards whose real photos may be trained on (see dataset.yaml)
   fine_tune_epochs: 8                  # 0 = use the pretrained backbone as is
   learning_rate: 0.0001
   threshold: null                     # null = pick from validation: halfway between right and wrong

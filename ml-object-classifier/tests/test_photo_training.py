@@ -216,7 +216,7 @@ def test_training_cards_are_recorded(data_root, train_run, tmp_path):  # noqa: F
 def test_a_run_without_training_photos_records_none(train_run):
     results = train_run([])
     assert results["train_photo_cards"] == []
-    assert results["image_counts"]["train_photos"] == 0
+    assert "train_photos" not in results["image_counts"]
 
 
 @pytest.fixture

@@ -26,7 +26,8 @@ from torchvision import models, transforms
 log = logging.getLogger(__name__)
 MEAN, STD = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]
 AUG_RE = re.compile(r"_aug(\d+)\.\w+$")
-# Real phone photos and the #49 stress set are only ever evaluated on, never trained on.
+# Real phone photos and the #49 stress set are only ever evaluated on, never trained on. The one
+# exception (#73) is train_photos.csv: photos under photos_clean/train/ of explicitly listed cards.
 NEVER_TRAIN = ("photos", "photos_clean", "stress")
 
 
@@ -42,6 +43,7 @@ class CardDataset:
     manifest_sha256: str
     stress: list = field(default_factory=list)  # [(path, card id)] from stress.csv (#49), never trained on
     augment: dict = field(default_factory=dict)  # augment.json: profile, variants_per_card, seed
+    train_photos: int = 0  # real photos in train, from train_photos.csv (#73)
 
 
 def _read_split(root, split, names, required):
@@ -96,8 +98,29 @@ def _check_no_eval_images_in_train(root, train, others):
             raise DatasetError(f"train.csv line {line}: {rel} is also in {elsewhere[path.resolve()]}.csv")
 
 
-def load_dataset(data_root):
-    """Read and check manifest.csv and train/val/test.csv from the #17 data root."""
+def _check_train_photos(root, rows, allowed_cards, held_out):
+    """Real photos may be trained on only for the listed cards, and those cards are never held out (#73)."""
+    held = {card_id: split for split, split_rows in held_out.items() for path, card_id in split_rows}
+    for line, (path, card_id) in enumerate(rows, start=2):
+        rel = path.relative_to(root).as_posix()
+        if card_id not in allowed_cards:
+            raise DatasetError(f"train_photos.csv line {line}: {card_id} is not in train_photo_cards; its photos "
+                               "are only for evaluation, never training")
+        if path.resolve().parent != (root / "photos_clean" / "train" / card_id).resolve():
+            raise DatasetError(f"train_photos.csv line {line}: {rel} is not under photos_clean/train/{card_id}/")
+        if card_id in held:
+            raise DatasetError(f"train_photos.csv line {line}: {card_id} is also in {held[card_id]}.csv")
+    for card_id in allowed_cards:
+        if card_id not in {c for _, c in rows}:
+            raise DatasetError(f"train_photo_cards: {card_id} has no photos in train_photos.csv; list it under "
+                               "photos.train_cards in dataset.yaml and run check_photos.py")
+
+
+def load_dataset(data_root, train_photo_cards=()):
+    """Read and check manifest.csv and train/val/test.csv from the #17 data root.
+
+    train_photo_cards: the only cards whose real photos (train_photos.csv) may be trained on (#73).
+    """
     root = Path(data_root)
     manifest = root / "manifest.csv"
     if not manifest.exists():
@@ -110,6 +133,9 @@ def load_dataset(data_root):
     test = _read_split(root, "test", names, required=False)
     stress = _read_split(root, "stress", names, required=False)
     _check_no_eval_images_in_train(root, train, {"val": val, "test": test, "stress": stress})
+    train_photos = _read_split(root, "train_photos", names, required=False)
+    _check_train_photos(root, train_photos, list(train_photo_cards), {"val": val, "test": test})
+    train = train + train_photos
 
     # No real photos yet: hold out augmented variants so there is still something to measure.
     eval_source = "real_photos"
@@ -125,7 +151,7 @@ def load_dataset(data_root):
     aug_file = root / "augment.json"
     augment = json.loads(aug_file.read_text(encoding="utf-8")) if aug_file.exists() else {}
     return CardDataset({"train": train, "val": val, "test": test}, names, eval_source,
-                       hashlib.sha256(manifest.read_bytes()).hexdigest(), stress, augment)
+                       hashlib.sha256(manifest.read_bytes()).hexdigest(), stress, augment, len(train_photos))
 
 
 def build_backbone(architecture="resnet18", pretrained=True):
@@ -372,7 +398,8 @@ def pick_threshold(correct_scores, wrong_scores, percentile):
 
 
 class CardPredictor:
-    def __init__(self, model, index, image_size, threshold, model_version=""):
+    def __init__(self, model, index, image_size, threshold, model_version="", train_photo_cards=()):
+        self.train_photo_cards = list(train_photo_cards)  # cards whose real photos it was trained on (#73)
         self.model, self.index = model, index
         self.image_size, self.threshold, self.model_version = image_size, threshold, model_version
 
@@ -383,7 +410,7 @@ class CardPredictor:
         model = build_backbone(meta["architecture"], pretrained=False)
         model.load_state_dict(torch.load(folder / "backbone.pt", map_location="cpu", weights_only=True))
         return cls(model.eval(), CardIndex.load(folder), meta["image_size"], meta["threshold"],
-                   meta["model_version"])
+                   meta["model_version"], meta.get("train_photo_cards", []))
 
     def predict(self, image_path, k=5):
         query = embed(self.model, [image_path], self.image_size)

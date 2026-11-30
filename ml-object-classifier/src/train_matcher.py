@@ -124,8 +124,11 @@ def train(cfg, overwrite=False):
     if (model_dir.exists() or results_dir.exists()) and not overwrite:
         raise VersionExists(f"{version} already exists; bump model_version in the config or pass --overwrite")
 
-    ds = load_dataset(cfg["data_root"])
+    train_photo_cards = sorted(set(cfg.get("train_photo_cards") or []))
+    ds = load_dataset(cfg["data_root"], train_photo_cards)
     counts = {split: len(rows) for split, rows in ds.splits.items()}
+    if ds.train_photos:
+        counts["train_photos"] = ds.train_photos  # included in "train"
     if ds.stress:
         counts["stress"] = len(ds.stress)
     log.info("Dataset: %d cards, %d train / %d val / %d test images (eval: %s)",
@@ -177,7 +180,7 @@ def train(cfg, overwrite=False):
     index.save(model_dir)
     onnx_name = _export_onnx(model, size, model_dir / "backbone.onnx") if cfg.get("export_onnx", True) else None
     meta = {"model_version": version, "architecture": cfg.get("architecture", "resnet18"), "image_size": size,
-            "threshold": threshold, "embedding": "L2-normalised, cosine similarity", "onnx": onnx_name,
+            "threshold": threshold, "train_photo_cards": train_photo_cards, "embedding": "L2-normalised, cosine similarity", "onnx": onnx_name,
             "mean": [0.485, 0.456, 0.406], "std": [0.229, 0.224, 0.225]}
     (model_dir / "matcher.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     _secure_files(model_dir)
@@ -200,6 +203,7 @@ def train(cfg, overwrite=False):
         "card_counts_by_set": dict(sorted(Counter(map(set_of, ds.names)).items())),
         "eval_source_by_set": _eval_source_by_set(ds),
         "image_counts": counts,
+        "train_photo_cards": train_photo_cards,
         "val_top1": round(val["top1"], 4),
         "val_top5": round(val["top5"], 4),
         "test_top1": round(test["top1"], 4),
