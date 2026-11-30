@@ -5,7 +5,8 @@ r"""Score an existing card matcher on any split CSV without retraining (Story #4
 
 The CSV has (path, card_id) rows with paths relative to the CSV's folder (the data root).
 Prints JSON with the same per-card fields train_matcher.py records, prefixed with the CSV
-name: <name>_top1, _top5, _unknown_rate, _wrong_accepted_rate, _weak_cards, _confusions.
+name: <name>_top1, _top5, _unknown_rate, _wrong_accepted_rate, _weak_cards, _confusions, and (#73)
+_by_set, _cross_set_rate, _cross_set_accepted_rate, _cross_set_confusions and _same_name_cards.
 The model's own threshold decides "unknown".
 """
 import argparse

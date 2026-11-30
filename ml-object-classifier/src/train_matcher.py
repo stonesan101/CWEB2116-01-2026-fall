@@ -23,6 +23,7 @@ import shutil
 import stat
 import sys
 import time
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -32,7 +33,8 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).parent))
 from card_matcher import (CardIndex, DatasetError, build_backbone, embed, evaluate,  # noqa: E402
-                          fine_tune, load_dataset, per_card_report, pick_threshold)
+                          fine_tune, load_dataset, per_card_report, per_set_report, pick_threshold,
+                          set_of)
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 log = logging.getLogger("train_matcher")
@@ -66,6 +68,41 @@ def _secure_files(folder):
 
 def _sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _peak_memory_mb():
+    """Highest memory use of this process so far, in MB (None if the OS doesn't say)."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            from ctypes import wintypes
+
+            class Counters(ctypes.Structure):  # PROCESS_MEMORY_COUNTERS
+                _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + [
+                    (name, ctypes.c_size_t) for name in (
+                        "PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
+                        "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage",
+                        "PeakPagefileUsage")]
+
+            counters = Counters(cb=ctypes.sizeof(Counters))
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+            kernel32.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]
+            if not kernel32.K32GetProcessMemoryInfo(kernel32.GetCurrentProcess(), ctypes.byref(counters),
+                                                    counters.cb):
+                return None
+            return round(counters.PeakWorkingSetSize / 2**20)
+        import resource
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return round(peak / (2**20 if sys.platform == "darwin" else 2**10))
+    except (ImportError, OSError, AttributeError):
+        return None
+
+
+def _eval_source_by_set(ds):
+    """real_photos for sets with a cleaned real photo in val or test, otherwise synthetic (#73)."""
+    real = {set_of(c) for split in ("val", "test") for p, c in ds.splits[split] if "photos_clean" in p.parts}
+    return {s: "real_photos" if s in real else "synthetic" for s in sorted({set_of(c) for c in ds.names})}
 
 
 def _export_onnx(model, image_size, path):
@@ -160,17 +197,22 @@ def train(cfg, overwrite=False):
         "fine_tune_epochs": epochs,
         "fine_tune_history": history,
         "card_count": len(ds.names),
+        "card_counts_by_set": dict(sorted(Counter(map(set_of, ds.names)).items())),
+        "eval_source_by_set": _eval_source_by_set(ds),
         "image_counts": counts,
         "val_top1": round(val["top1"], 4),
         "val_top5": round(val["top5"], 4),
         "test_top1": round(test["top1"], 4),
         "test_top5": round(test["top5"], 4),
+        "val_by_set": per_set_report(val, val_labels, threshold),
+        "test_by_set": per_set_report(test, test_labels, threshold),
         "threshold": round(threshold, 6),
         "threshold_source": threshold_source,
         "test_misses": test["misses"],
         "test_correct_but_unknown": unknown,
         **stress,
         "training_seconds": round(time.time() - start, 1),
+        "peak_memory_mb": _peak_memory_mb(),
         "model_sha256": _sha256(model_dir / "backbone.pt"),
         "index_sha256": _sha256(model_dir / "index.npy"),
     }
