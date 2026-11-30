@@ -42,7 +42,7 @@ whose name is in both sets (`*_same_name_cards`). `eval_source_by_set` says whic
 ### Completion report: card-matcher-v0.4.0 (2026-11-30), Mega Evolution added
 | | v0.3.0, sv03.5 | **v0.4.0, sv03.5** | **v0.4.0, me01** |
 |---|---|---|---|
-| Real photos, val / test top-1 | 15/15 / 15/15 | **15/15 / 15/15** | none yet |
+| Real photos, val / test top-1 | 15/15 / 15/15 | **15/15 / 15/15** | **19/19 / 11/11** (added after training, see below) |
 | Stress images | 1,035 | 1,035 (the same files) | 940 |
 | Stress top-1 / top-5 | 0.999 / 1.000 | **0.999 / 1.000** | **1.000 / 1.000** (synthetic-only) |
 | Stress: right card but "unknown" | 0.29% | 0.48% (5 images, was 3) | 0.21% (2 images) |
@@ -63,7 +63,32 @@ Magnemite, Magneton, Abra, Kadabra, Sandshrew, Sandslash, Onix, Spearow, Fearow,
 | Peak memory | 3,538 MB (of 32 GB) |
 | Model SHA-256 | `00202a57…e0c57` |
 | Location | `C:\ml-artifacts\models\card-matcher-v0.4.0\`, results in `C:\ml-artifacts\results\card-matcher-v0.4.0\` |
-| Known limitations | me01 is a **synthetic-only** estimate until physical cards are photographed (see `docs/DATASET.md`), and the threshold was picked without any me01 photo. The stress copies come from the same generator and source images as the training copies, so they say little about holo shine or sleeves. The set code in the corner can't be read at 224×224: a reprint with the same art from a set that isn't indexed can be accepted as the wrong card. |
+| Known limitations | 169 of the 188 me01 cards are still a **synthetic-only** estimate; the other 19 have 30 photos from one person and phone (see `docs/DATASET.md`). The threshold was picked without any me01 photo. The stress copies come from the same generator and source images as the training copies, so they say little about holo shine or sleeves. The set code in the corner can't be read at 224×224: a reprint with the same art from a set that isn't indexed can be accepted as the wrong card. |
+
+### First real Mega Evolution photos (2026-11-30), scored with v0.4.0 as it is
+30 photos of 19 physical cards, never trained on. `training_results.json` of v0.4.0 still says `synthetic` for me01,
+because the photos came after that run.
+
+| me01 photos | Right card | Right card but "unknown" | Wrong card accepted |
+|---|---|---|---|
+| val (10 cards, 19 photos) | 19/19 | 1 (Marshadow 080, score 0.846) | 0 |
+| test (9 cards, 11 photos) | 11/11 | 1 (Shedinja 061, score 0.804) | 0 |
+| **All** | **30/30** | **2** (both in flash glare) | **0** |
+
+The sv03.5 photos are unchanged: 15/15 and 15/15, none unknown. Basic Fighting Energy (not in the index), 2 photos: both
+"unknown" (0.707 and 0.761).
+
+**Threshold kept at 0.863.** The margin rule on the 34 val photos of both sets would give 0.824. Measured with v0.4.0:
+
+| | 0.863 (kept) | 0.824 |
+|---|---|---|
+| me01 val / test photos shown as "unknown" | 1 of 19 / 1 of 11 | 0 of 19 / 1 of 11 |
+| Stress: right card but "unknown" | 7 of 1,975 | 1 of 1,975 |
+| Stress: wrong card accepted | 0 | 1 (Nidoran♀ as `sv03.5-030`) |
+| Stress, the photo's own card taken out of the index: another card accepted | 0 | 12 of 1,975 (0.6%) |
+
+A retake costs less than showing the wrong card, and 0.824 rescues no test photo, so it isn't worth it on this data.
+Note that re-running `train_matcher.py` now would pick a threshold from both sets' val photos.
 
 ## Recognising every card (Story #49)
 Real photos only cover the cards someone photographed. `augment.py` now has a `phone-v2` profile (cut-off edges, motion

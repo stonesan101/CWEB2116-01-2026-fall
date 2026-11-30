@@ -50,14 +50,39 @@ Each row is `path,card_id`, with the path relative to `data/card-ref/`. Photos a
 | Stress images (`stress/<card_id>/`, 5 per card) | 1,975 |
 
 ## Real phone photos
-**Mega Evolution (MEG, `me01`): no real photos yet, so its accuracy is a synthetic-only estimate.** Needed for story #73: photos of **physical** cards, at least 3 per card, by at least 2 people on at least 2 phones (so a second person takes at least one photo of each card). Suggested sample of 30 cards (90 photos or more); swap in any other me01 card you own:
-- Names that are also in set 151 (the likeliest mix-ups): 001, 002, 004, 005, 006, 019, 045, 046, 054, 055, 068, 069, 070, 102, 103, 130
-- Mega ex: 003, 022, 060, 077, 104
-- Rares, often holo: 010, 028, 047
-- Trainers: 114, 119, 125, 131
-- Illustration rares: 133, 138
+**Mega Evolution (MEG, `me01`).** First batch, taken 2026-11-30: **19 physical cards E owns, 30 photos** (photographer `es`, phone `phone1`, 2268×4032). Every label was checked by eye against the reference image and the printed number. `check_photos.py` kept 30 and rejected 0; 1 byte-identical duplicate was left out before that. Split by card: 10 cards / 19 photos in val, 9 cards / 11 photos in test. The set 151 split didn't move. The other 169 cards have no photos, so their accuracy is still a synthetic-only estimate.
 
-Save them as, for example, `photos/me01-003/es_pixel7_001.jpg`, and only show the card. Each set is split into val and test on its own, so new photos don't move the set 151 cards. `check_photos.py` prints the photos, people and phones per set, and the cards with fewer than 3 photos.
+Two more photos, of the Basic Fighting Energy printed "MEE EN 006", aren't in `photos/` because that set (`mee`) isn't in the index. They were used once as a check that an unknown card is rejected.
+
+Limits of this batch: one person and one phone; all cards are in plastic holders; most photos have flash glare; a second card shows behind the front one in several (Corphish, Chi-Yu, Frosmoth, Xerneas, Marshadow, Surfing Beach and others). No Mega ex, full-art or illustration rare cards.
+
+| Card id | Name | Photos | Photographer / phone | Split |
+|---|---|---|---|---|
+| me01-001 | Bulbasaur | 1 | es / phone1 | test |
+| me01-007 | Tangrowth | 1 | es / phone1 | test |
+| me01-019 | Vulpix | 1 | es / phone1 | test |
+| me01-023 | Litleo | 2 | es / phone1 | test |
+| me01-031 | Chi-Yu | 2 | es / phone1 | val |
+| me01-033 | Corphish | 2 | es / phone1 | val |
+| me01-043 | Frosmoth | 2 | es / phone1 | val |
+| me01-045 | Magnemite | 1 | es / phone1 | test |
+| me01-048 | Raikou | 1 | es / phone1 | test |
+| me01-055 | Kadabra | 3 | es / phone1 | val |
+| me01-059 | Kirlia | 1 | es / phone1 | test |
+| me01-061 | Shedinja | 2 | es / phone1 | test |
+| me01-064 | Xerneas | 3 | es / phone1 | val |
+| me01-080 | Marshadow | 2 | es / phone1 | val |
+| me01-083 | Naclstack | 1 | es / phone1 | val |
+| me01-084 | Garganacl | 2 | es / phone1 | val |
+| me01-096 | Tinkatink | 1 | es / phone1 | val |
+| me01-120 | Lt. Surge's Bargain | 1 | es / phone1 | val |
+| me01-129 | Surfing Beach | 1 | es / phone1 | test |
+
+**Still needed:** at least 3 photos per card, by 2+ people on 2+ phones. Only 055 and 064 have 3 so far.
+- 1 more each (have 2): 023, 031, 033, 043, 061, 080, 084
+- 2 more each (have 1): 001, 007, 019, 045, 048, 059, 083, 096, 120, 129
+- For all 19: at least one photo from a second person and phone
+- Any Mega ex, full-art or illustration rare card, for example `photos/me01-003/es_pixel7_001.jpg`
 
 **Scarlet & Violet 151.** First batch, collected 2026-11-11: **30 cards, 1 photo each** (photographer `es`, phone `phone1`, 2268×4032). The cards were chosen evenly across set 151 to cover every rarity (see the checklist in `Pictures\Poki card photo set`). The photos were taken from the print sheet on a monitor, at varied angles and with some cards partly cut off.
 
@@ -121,7 +146,7 @@ Pokémon card images and text are © Nintendo / Creatures / GAME FREAK / The Pok
 
 ## Known limitations
 - Only two sets (395 cards): Scarlet & Violet 151 and Mega Evolution. Cards from any other set aren't known.
-- me01 has no real photos yet, so its numbers are synthetic-only estimates. The unknown threshold comes from sv03.5 photos alone.
+- 19 of the 188 me01 cards have real photos (30, one person, one phone). The other 169 are synthetic-only estimates. The unknown threshold (0.863) was picked from sv03.5 photos alone.
 - TCGdex images are clean, flat scans. `phone-v2` (#49) adds tilt, rotation, glare, blur, motion blur, sensor noise, shadows, color casts, screen moiré, cards cut off by the frame edge, low-resolution resampling, lighting changes and plain backgrounds. It does not add sleeves, holo foil shine, fingers or real clutter, so accuracy on synthetic images (including the stress set) is an estimate. The real-photo test set is the honest number.
 - Reverse holo and other print variants share one id and one image.
 - Each card has a single reference image. Per-card classification won't scale to thousands of cards, so #18 should consider matching the nearest reference image instead.
