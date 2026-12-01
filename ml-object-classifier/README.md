@@ -100,6 +100,63 @@ The sv03.5 photos are unchanged: 15/15 and 15/15, none unknown. Basic Fighting E
 A retake costs less than showing the wrong card, and 0.824 rescues no test photo, so it isn't worth it on this data.
 Note that re-running `train_matcher.py` now would pick a threshold from both sets' val photos.
 
+## Cropping to the card and tuning (Story #77)
+`src/card_crop.py` finds the card in a photo (Pillow and NumPy only). With `crop: true` the matcher looks at the whole photo
+**and** the card cut out of it, and the better score counts. A card lying sideways is tried turned both ways, and when no
+card is found the middle 80% is the second look. Training photos, evaluation and `POST /identify` use the same code.
+`matcher.json` records the setting; models made before this story don't crop. `evaluate_matcher.py --crop` / `--no-crop`
+overrides it. `src/sweep_matcher.py` trains the runs in `config/sweep.yaml`, scored on val and stress only:
+
+```powershell
+.\.venv\Scripts\python.exe src\sweep_matcher.py
+.\.venv\Scripts\python.exe src\sweep_matcher.py --promote base card-matcher-v0.6.0
+```
+
+### Completion report: card-matcher-v0.6.0 (2026-12-01): cropping helps a lot, tuning doesn't
+All runs with cropping, the same data, seed 42 and RTX A1000. No run accepts a wrong card on val or stress. "Own card
+removed" counts stress images (of 1,975) where another card is accepted once the image's own card is taken out of the index.
+
+| Run | Change | Threshold | Val right and accepted | Val margin | Stress right | Stress accepted | Own card removed | Minutes |
+|---|---|---|---|---|---|---|---|---|
+| base | 8 epochs, lr 0.0001, random crops from 60%, 224 px | 0.875 | 35/35 | 0.214 | 1,975 | 1,968 | 1 | 8.9 |
+| small-cards | random crops from 30% | 0.897 | 35/35 | 0.190 | 1,975 | 1,964 | 1 | 10.2 |
+| photo-weight-5 | the 21 real training photos shown 5 times | 0.864 | 35/35 | 0.210 | 1,975 | 1,971 | 2 | 8.5 |
+| lr-low | lr 0.00005, 12 epochs | 0.859 | 35/35 | 0.216 | 1,975 | 1,970 | 3 | 12.0 |
+| lr-high | lr 0.0003 | 0.915 | 33/35 | 0.130 | 1,972 | 1,918 | 6 | 8.0 |
+| big-image | 288 px, random crops from 40% | 0.882 | 35/35 | 0.197 | 1,975 | 1,973 | 3 | 11.6 |
+| (v0.4.0, no crop) | | 0.863 | 28/35 | 0.178 | 1,974 | 1,967 | 0 | |
+| (v0.4.0, crop) | | 0.863 | **35/35** | 0.203 | 1,974 | 1,972 | 1 | |
+| (v0.5.0, crop) | 1 wrong card accepted on stress | 0.825 | 35/35 | 0.214 | 1,974 | 1,974 | 12 | |
+
+**Chosen: `base`**, promoted unchanged to `card-matcher-v0.6.0`. The rule was most right-and-accepted on val, then on stress,
+with no wrong card accepted and no more "own card removed" than v0.4.0 with cropping (1). The script's limit was first 0,
+stricter than the story's criterion 7, and chose nothing. It was set to 1 after the runs and before any test photo was
+scored. `base` and `small-cards` pass that limit. `big-image` accepts the most stress images but has 3 there.
+
+**Test photos (41: 26 me01, 15 sv03.5), scored once for v0.6.0.** These photos were already used to compare v0.4.0 with
+v0.5.0, and EV's were in the #73 crop diagnostic that led to this story, so these numbers are optimistic:
+
+| | Right | Right and accepted | Wrong accepted | Margin | Own card removed |
+|---|---|---|---|---|---|
+| v0.4.0 as released (no crop) | 41 | 30 | 0 | 0.191 | 0 |
+| **v0.4.0 with cropping** | 41 | **40** | 0 | 0.218 | 0 |
+| v0.5.0 with cropping | 41 | 41 | 0 | 0.230 | 0 |
+| v0.6.0 | 41 | 39 | 0 | 0.220 | 0 |
+
+- EV's test photos go from 6 to 16 of 16 accepted with v0.4.0. The only photo it still misses is E's Shedinja es_002 (0.856).
+  v0.6.0 misses both of E's Shedinja photos (0.873 and 0.866 against its 0.875 cut-off).
+- v0.5.0 with cropping accepts every test photo, but accepts a wrong card on stress and 12 unindexed ones.
+- The 4 Basic Fighting Energy photos are "unknown" in all four.
+- **Decision (criterion 9): v0.6.0 is not better on stress or test, so v0.4.0 stays.** With cropping on it would be better
+  than as released, but that needs its own version (v0.4.1: the same model with `crop: true`).
+
+| Field | Value |
+|---|---|
+| Model SHA-256, v0.6.0 | see `training_results.json` (`promoted_from: sweep-story77-base`); ONNX wasn't exported for it |
+| Device | NVIDIA RTX A1000 6 GB, torch 2.15.0+cu132 |
+| Interruption | The laptop slept during run 2, after its last epoch; the saved epochs were used and nothing was retrained |
+| Known limitations | 35 val photos are too few to separate these settings (all but `lr-high` accept all 35). 14 held-out me01 cards, two phones, plastic holders. Cards turned upside down, and a card on a busy background, aren't covered |
+
 ### Completion report: card-matcher-v0.5.0 (2026-11-30), trained on the photos of 5 cards: not recommended
 Same data, seed, epochs and synthetic images as v0.4.0, plus 21 real photos (both phones) of Chi-Yu 031, Corphish 033,
 Frosmoth 043, Raikou 048 and Xerneas 064. Scored on the same held-out photos (14 me01 cards, 46 photos; 30 sv03.5 photos)
