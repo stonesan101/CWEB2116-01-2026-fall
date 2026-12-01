@@ -22,7 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from card_matcher import CardPredictor, DatasetError, embed, per_card_report  # noqa: E402
 
-REAL_PHOTOS = ("photos", "photos_clean")
+REAL_PHOTOS = ("photos", "photos_clean", "fresh")
 
 
 def _read_rows(csv_path, names):

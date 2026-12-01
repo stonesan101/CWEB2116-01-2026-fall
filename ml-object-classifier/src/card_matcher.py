@@ -30,7 +30,8 @@ MEAN, STD = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]
 AUG_RE = re.compile(r"_aug(\d+)\.\w+$")
 # Real phone photos and the #49 stress set are only ever evaluated on, never trained on. The one
 # exception (#73) is train_photos.csv: photos under photos_clean/train/ of explicitly listed cards.
-NEVER_TRAIN = ("photos", "photos_clean", "stress")
+NEVER_TRAIN = ("photos", "photos_clean", "stress", "fresh")
+FRESH = "fresh"  # #77: photos that only judge finished models; not for training, tuning or testing
 
 
 class DatasetError(Exception):
@@ -134,6 +135,11 @@ def load_dataset(data_root, train_photo_cards=()):
     val = _read_split(root, "val", names, required=False)
     test = _read_split(root, "test", names, required=False)
     stress = _read_split(root, "stress", names, required=False)
+    for split, rows in (("val", val), ("test", test), ("stress", stress)):
+        for path, _ in rows:
+            if path.relative_to(root).parts[0] == FRESH:
+                raise DatasetError(f"{split}.csv: {path.relative_to(root).as_posix()} is under {FRESH}/; fresh photos "
+                                   "only judge finished models")
     _check_no_eval_images_in_train(root, train, {"val": val, "test": test, "stress": stress})
     train_photos = _read_split(root, "train_photos", names, required=False)
     _check_train_photos(root, train_photos, list(train_photo_cards), {"val": val, "test": test})
