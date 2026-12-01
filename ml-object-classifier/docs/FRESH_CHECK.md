@@ -4,8 +4,8 @@ These rules were committed **before any photo was scored**. The labels were chec
 name and printed number on each card, without looking at any score.
 
 ## Photos
-16 photos received 2026-12-01, two of each card copy, 1450×2576, photographer and phone not known yet
-(`xx_phone3`). No file matches an earlier photo. 7 different cards: 005 Exeggutor, 030 Centiskorch, 044 Eiscue
+16 photos received 2026-12-01, two of each card copy, 1450×2576, taken by EV with the same iPhone as
+before (`ev`, `iphone16`; E's answer, added before scoring). So these are new cards from a known phone, not a new-phone test. No file matches an earlier photo. 7 different cards: 005 Exeggutor, 030 Centiskorch, 044 Eiscue
 (two copies, A and B, the same print), 045 Magnemite, 053 Heliolisk, 065 Greavard, 103 Fearow. Magnemite also
 has photos in the test set, and the other six cards were never photographed before. None of the 7 is a training card.
 
