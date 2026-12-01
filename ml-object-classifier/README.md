@@ -147,6 +147,10 @@ v0.5.0, and EV's were in the #73 crop diagnostic that led to this story, so thes
   v0.6.0 misses both of E's Shedinja photos (0.873 and 0.866 against its 0.875 cut-off).
 - v0.5.0 with cropping accepts every test photo, but accepts a wrong card on stress and 12 unindexed ones.
 - The 4 Basic Fighting Energy photos are "unknown" in all four.
+- **The three models with cropping are about tied.** The rows above use each model's own cut-off. At the same 0.863 the
+  test photos accepted are 40 (v0.4.0), 41 (v0.5.0) and 41 (v0.6.0) of 41; at 0.875 they are 39, 40 and 39. No model trained
+  on a val or test photo, but the crop was designed while scoring only v0.4.0, so it may suit that model slightly. Cropping
+  is the one clear gain; new photos would be needed to rank the models.
 - **Decision (criterion 9): v0.6.0 is not better on stress or test, so it isn't the demo model.** The demo uses
   **`card-matcher-v0.4.1`**: v0.4.0's exact weights, index and 0.863 cut-off with `crop: true`, the "v0.4.0 with cropping" row.
   Made with `src/copy_model.py --source card-matcher-v0.4.0 --version card-matcher-v0.4.1 --crop`; v0.4.0 is untouched.
