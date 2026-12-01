@@ -147,6 +147,35 @@ def test_nothing_is_chosen_when_every_run_accepts_wrong_cards():
     assert choose([row("a", 35, wrong=1)]) is None
 
 
+def test_limit_for_unindexed_cards_is_what_the_baseline_accepts():
+    """Criterion 7: no more than v0.4.0, which accepts 1 of 1,975 itself."""
+    from sweep_matcher import choose
+
+    runs = [row("a", 35, removed=1), row("b", 35, stress=200, removed=2)]
+    assert choose(runs) is None
+    assert choose(runs, removed_limit=1)["run"] == "a"
+    assert choose([row("a", 35, wrong=1)], removed_limit=1) is None
+
+
+def test_promote_keeps_the_exact_model_under_its_new_version(sweep, tmp_path):
+    from sweep_matcher import SweepError, promote
+
+    sweep({"base": {}})
+    promote("t", "base", "card-matcher-v9.9.9")
+
+    old, new = tmp_path / "models" / "sweep-t-base", tmp_path / "models" / "card-matcher-v9.9.9"
+    for name in ("backbone.pt", "index.npy", "labels.json"):
+        assert (new / name).read_bytes() == (old / name).read_bytes()
+    meta = json.loads((new / "matcher.json").read_text(encoding="utf-8"))
+    assert meta["model_version"] == "card-matcher-v9.9.9" and meta["crop"] is True
+    results = json.loads((tmp_path / "results" / "card-matcher-v9.9.9" / "training_results.json").read_text(encoding="utf-8"))
+    assert results["model_version"] == "card-matcher-v9.9.9" and results["promoted_from"] == "sweep-t-base"
+    with pytest.raises(SweepError, match="v9.9.9"):
+        promote("t", "base", "card-matcher-v9.9.9")
+    with pytest.raises(SweepError, match="nope"):
+        promote("t", "nope", "card-matcher-v9.9.8")
+
+
 # 8. to 10.
 
 def test_sweep_config_is_small_and_valid():
