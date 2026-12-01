@@ -1,6 +1,7 @@
 # Parameter runs of Story #77 (src/sweep_matcher.py). Each run changes these settings of card_matcher:
 # in training.yaml. Judged on val and the stress set only. A new idea gets a new run name.
 name: story77
+removed_limit: 1   # v0.4.0 with cropping accepts 1 of 1,975 stress images whose own card isn't in the index
 runs:
   base: {}                              # 8 epochs, lr 1e-4, crops from 0.6, 224 px
   small-cards: {crop_scale_min: 0.3}    # random crops down to 30%

@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -103,12 +104,32 @@ def run_sweep(base, sweep):
     return table
 
 
-def choose(table):
+def choose(table, removed_limit=0):
     """The run with most right-and-accepted tuning photos, then stress images, then the widest margin.
-    A run that accepts any wrong card (val, stress, or with the photo's own card removed) is out."""
+    A run that accepts any wrong card is out, and so is one that accepts more than removed_limit images
+    with their own card taken out of the index (what the current model accepts; 1 for v0.4.0)."""
     fit = [r for r in table if not (r["val_wrong_accepted"] or r["stress_wrong_accepted"]
-                                    or r["stress_own_card_removed_accepted"])]
+                                    or r["stress_own_card_removed_accepted"] > removed_limit)]
     return max(fit, key=lambda r: (r["val_accepted"], r["stress_accepted"], r["val_margin"]), default=None)
+
+
+def promote(sweep_name, run, version):
+    """Give a run's model, exactly as it was scored, its own version (retraining would give another model)."""
+    results_root = Path(os.environ.get("RESULTS_DIR") or PROJECT_DIR / "results")
+    models_root = Path(os.environ.get("MODEL_ARTIFACT_DIR") or PROJECT_DIR / "models")
+    source = f"sweep-{sweep_name}-{run}"
+    if not (models_root / source / "matcher.json").is_file():
+        raise SweepError(f"run {run} of sweep {sweep_name} has no model")
+    if (models_root / version).exists() or (results_root / version).exists():
+        raise SweepError(f"{version} already exists")
+    shutil.copytree(models_root / source, models_root / version)
+    meta_file = models_root / version / "matcher.json"
+    meta = json.loads(meta_file.read_text(encoding="utf-8")) | {"model_version": version}
+    meta_file.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    results = json.loads((results_root / source / "training_results.json").read_text(encoding="utf-8"))
+    (results_root / version).mkdir(parents=True)
+    (results_root / version / "training_results.json").write_text(
+        json.dumps(results | {"model_version": version, "promoted_from": source}, indent=2), encoding="utf-8")
 
 
 def main(argv=None):
@@ -116,13 +137,19 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", type=Path, default=PROJECT_DIR / "config" / "training.yaml")
     ap.add_argument("--sweep", type=Path, default=PROJECT_DIR / "config" / "sweep.yaml")
+    ap.add_argument("--promote", nargs=2, metavar=("RUN", "VERSION"),
+                    help="give a finished run's model its own version instead of training")
     a = ap.parse_args(argv)
     try:
-        table = run_sweep(load_config(a.config), yaml.safe_load(a.sweep.read_text(encoding="utf-8")))
+        sweep = yaml.safe_load(a.sweep.read_text(encoding="utf-8"))
+        if a.promote:
+            promote(sweep["name"], *a.promote)
+            return 0
+        table = run_sweep(load_config(a.config), sweep)
     except (SweepError, DatasetError, DeviceError, CheckpointError) as e:
         log.error("%s", e)
         return 1
-    chosen = choose(table)
+    chosen = choose(table, sweep.get("removed_limit", 0))
     print(json.dumps({"runs": table, "chosen": chosen and chosen["run"]}, indent=2))
     return 0
 
