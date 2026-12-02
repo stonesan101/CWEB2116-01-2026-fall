@@ -219,6 +219,26 @@ Sideways photos: EV's two sideways Xerneas photos match the wrong card in v0.4.0
 | Location | `C:/ml-artifacts/models/card-matcher-v0.5.0/`, results in `C:/ml-artifacts/results/card-matcher-v0.5.0/` |
 | Known limitations | 46 held-out me01 photos, all in plastic holders, from two phones. Differences of one or two photos aren't proof. The test photos have now been looked at to compare models, so a later choice should use new photos. |
 
+## Training on the classroom GPU server (aidev)
+`aidev` (10.254.26.101, user `student`, Ubuntu, RTX 3080 10 GB) trains about 3× faster than the laptop: 163 s against
+536 s for the v0.6.0 settings. Everything lives in `~/eric/poki`: `.venv` (PyTorch 2.15.0+cu132), `code/ml-object-classifier`
+with `data/card-ref`, `artifacts/` and `logs/`. Log in with an SSH key (`ssh-keygen`, then add the public key to
+`~/.ssh/authorized_keys` on aidev). The server has no `python3-venv` package, so the venv was made with `--without-pip`
+and pip added from its PyPI wheel.
+
+```powershell
+# Copy the code and data after changes (from ml-object-classifier on the laptop; photos/ and .cache aren't needed)
+git archive --format=tar HEAD | ssh student@10.254.26.101 "tar -x -C ~/eric/poki/code/ml-object-classifier"
+tar -cf - --exclude=data/card-ref/photos --exclude=data/card-ref/.cache data/card-ref | ssh student@10.254.26.101 "cd ~/eric/poki/code/ml-object-classifier && tar -xf -"
+# Train in the background (keeps running when the laptop sleeps), then follow the log
+ssh student@10.254.26.101 "cd ~/eric/poki/code/ml-object-classifier && MODEL_ARTIFACT_DIR=~/eric/poki/artifacts/models RESULTS_DIR=~/eric/poki/artifacts/results nohup ../../.venv/bin/python src/train_matcher.py > ~/eric/poki/logs/train.log 2>&1 &"
+ssh student@10.254.26.101 "tail -5 ~/eric/poki/logs/train.log"
+# Bring a finished model back for the demo
+scp -r student@10.254.26.101:eric/poki/artifacts/models/<version> C:\ml-artifacts\models```
+Tests there need a scratch folder outside `/tmp`, which is small and has a quota:
+`mkdir -p ~/eric/poki/tmp && ../../.venv/bin/python -m pytest tests --basetemp ~/eric/poki/tmp/pytest`, then delete it. The
+Git check fails there because the copy isn't a Git checkout.
+
 ## Recognising every card (Story #49)
 Real photos only cover the cards someone photographed. `augment.py` now has a `phone-v2` profile (cut-off edges, motion
 blur, sensor noise, shadows, warm/cool casts, screen moiré, low-res resampling) and makes 20 copies per card.
