@@ -82,6 +82,21 @@ Limits: all cards are in plastic holders; flash glare in most of E's photos and 
 
 **Still needed:** photos of any Mega ex, full-art or illustration rare card (for example `photos/me01-003/es_pixel7_001.jpg`), at least 3 per card by 2+ people on 2+ phones, one more photo of 084, and EV's photo of 084.
 
+**Rob's photos (`rb`, `phone4`, 2026-12-02): the first new-phone test.** 51 photos from E's Desktop folder (copied; the originals are untouched), all new, with no GPS and no phone model in the files (924×2000 or 2000×924, probably reduced when shared). Labels were checked by eye against each card's name and printed number. 47 show 36 regular me01 cards (24 common, 20 uncommon, 3 rare), with **no special card**. The other 4 aren't indexed cards: an empty wall, Basic Fighting Energy (MEE 006) and two of Basic Fire Energy (MEE 002). Those 4 are not in `photos/`.
+
+Scored once with **v0.4.1** (cropping when matching, 0.863):
+
+| Rob's photos | Images | Right | Right and accepted | Wrong accepted |
+|---|---|---|---|---|
+| Card upright in the photo | 25 | 25 | **25** | 0 |
+| Card lying sideways (landscape photo) | 22 | 17 | **17** | 0 |
+| **All** | **47** | **42** | **42** | **0** |
+| Not an indexed card (wall, 3 energy cards) | 4 | – | all 4 "unknown" (0.76–0.79) | 0 |
+
+- **All 5 misses are sideways photos:** Chi-Yu 031, Steelix 093, Lopunny 108, Mega Signal 121 and Premium Power Pro 124. All were rejected, so no wrong card was shown.
+- **Why:** the card finder chose the dark monitor corner (3 photos), only the art (1), or nothing (1). The whole photo is never tried turned upright. Turned 270°, the whole photo gives the right card above 0.863 for all 5 (0.869 to 0.926).
+- **Possible fix, not built:** also try the whole photo turned both ways when it's landscape, and prefer a card-coloured region over a dark one. It would need fresh sideways photos to measure fairly, because these 5 showed the problem.
+
 **Scarlet & Violet 151.** First batch, collected 2026-11-11: **30 cards, 1 photo each** (photographer `es`, phone `phone1`, 2268×4032). The cards were chosen evenly across set 151 to cover every rarity (see the checklist in `Pictures\Poki card photo set`). The photos were taken from the print sheet on a monitor, at varied angles and with some cards partly cut off.
 
 `check_photos.py` kept 30 and rejected 0. It split the photos by card into 15 val and 15 test (`photos.seed: 42`).

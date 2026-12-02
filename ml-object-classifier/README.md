@@ -274,6 +274,10 @@ photos are all 151 (val, test and the 16 of #77's check), including the 38 added
   better than it is. Here the winner is v0.4.0's own recipe, so that matters little.
 - Run times: 2.5 to 5.4 minutes each, 33 minutes for all nine.
 
+### A new phone: Rob's photos (2026-12-02)
+v0.4.1 on 47 photos of 36 cards from a third person and phone: **42 right and accepted, 0 wrong accepted**. All 25 upright
+photos pass; the 5 misses are all photos with the card lying sideways (details in `docs/DATASET.md`).
+
 ## Training on the classroom GPU server (aidev)
 `aidev` (10.254.26.101, user `student`, Ubuntu, RTX 3080 10 GB) trains about 3× faster than the laptop: 163 s against
 536 s for the v0.6.0 settings. Everything lives in `~/eric/poki`: `.venv` (PyTorch 2.15.0+cu132), `code/ml-object-classifier`
