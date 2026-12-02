@@ -165,9 +165,11 @@ void main() {
   });
 
   test('AC8 a guest scan is not stored', () async {
-    // 401 without #48, 200 with it; either way nothing is kept.
-    await _identify(saver, request: await _upload(email: null));
+    final (status, body) =
+        await _identify(saver, request: await _upload(email: null));
 
+    expect(status, 200, reason: 'guests still get their card (#48)');
+    expect(body['data']['scanId'], isNull);
     expect(store.saved, isEmpty);
     expect(_files(dir), isEmpty);
   });

@@ -25,6 +25,9 @@ late final UserStore _userStore;
 /// Stores scans when DB_HOST is set (Story #55), otherwise null.
 late final SaveScan? _saveScan;
 
+/// Guests can scan without logging in, at most 10 times a minute (Story #48).
+final _guestLimiter = GuestRateLimiter();
+
 // Routing
 final _router = Router()
   ..get('/', _rootHandler)
@@ -36,7 +39,9 @@ final _router = Router()
   ..patch('/api/account', _updateAccountHandler)
   ..delete('/api/account', _deleteAccountHandler)
   ..post('/api/identify', (Request req) => handleIdentify(req, _jwtSecret,
-      classify: _classifyCard, saveScan: _saveScan));
+      classify: _classifyCard,
+      saveScan: _saveScan,
+      guestLimiter: _guestLimiter));
 
 Response _rootHandler(Request req) {
   return Response.ok(jsonEncode({'message': 'Hello, World!'})); // Boot up placeholder text
