@@ -60,11 +60,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// screen instance (didChangeDependencies can run on every rebuild).
   bool _signOutMessageShown = false;
 
+  /// Result of the backend health check (#10). Null until it answers.
+  HealthStatus? _health;
+
   @override
   void initState() {
     super.initState();
 
     _authState = _loadAuthState();
+    _checkHealth();
     widget.preferences.addListener(_onPreferencesChanged);
 
     _animationController = AnimationController(
@@ -80,6 +84,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       vsync: this,
       duration: const Duration(milliseconds: 700),
     );
+  }
+
+  /// Asks the backend once whether it is reachable. Logs only the result.
+  Future<void> _checkHealth() async {
+    final status = await widget.healthChecker();
+    debugPrint('Backend health: ${status.name}');
+    if (!mounted) return;
+    setState(() => _health = status);
   }
 
   Future<({bool loggedIn, String? name})> _loadAuthState() async {
@@ -203,7 +215,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         ? (resolvedName ?? widget.session.displayName)
                         : 'Guest',
                     isSignedIn: reallySignedIn,
-                    isOffline: widget.session.isOffline,
+                    isOffline: _health != HealthStatus.healthy,
                   );
 
                   return _UserStatusCard(
