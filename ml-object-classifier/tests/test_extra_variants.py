@@ -189,3 +189,27 @@ def test_readme_has_the_v070_report():
     text = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "Completion report: card-matcher-v0.7.0" in text
     assert "synthetic" in text.split("Completion report: card-matcher-v0.7.0", 1)[1][:3000]
+
+
+# 1b. Only the sets listed in extra_variants_sets (set 151 uses the same rarity names)
+
+def test_extra_copies_only_for_the_listed_sets(data_root):
+    from augment import augment
+
+    augment(data_root, 3, 42, "phone-v2", extra_variants=EXTRA, extra_sets=["me01"])
+    assert [len(files(data_root, c)) for c in CARD_IDS] == [3, 3, 3]
+    augment(data_root, 3, 42, "phone-v2", extra_variants=EXTRA, extra_sets=["sv03.5"])
+    assert [len(files(data_root, c)) for c in CARD_IDS] == [3, 6, 5]
+
+
+def test_unknown_extra_set_is_refused(data_root):
+    from augment import augment
+
+    with pytest.raises(ValueError, match="zz99"):
+        augment(data_root, 3, 42, "phone-v2", extra_variants=EXTRA, extra_sets=["zz99"])
+    assert not (data_root / "augmented").exists()
+
+
+def test_config_limits_the_extra_copies_to_mega_evolution():
+    cfg = yaml.safe_load((ROOT / "config" / "dataset.yaml").read_text(encoding="utf-8"))["augment"]
+    assert cfg["extra_variants_sets"] == ["me01"]
