@@ -235,6 +235,43 @@ the stress set, synthetic like the training copies, v0.7.1 gets all 330 special-
 agreed with E (no regression, no extra wrong cards), **v0.4.1 stays the demo model**. No real photo of a special card
 exists, so the stress numbers say little about real special cards.
 
+## Networks, fingerprint size and epochs (Story #79)
+`embed_dim` adds a projection layer after the backbone (a smaller fingerprint); `architecture` can be resnet18, resnet34 or
+resnet50. `config/sweep79.yaml` ran one change at a time with `sweep_matcher.py`, on aidev.
+
+Each run is v0.4.0's training (`data/card-ref-v04`: v0.4.0's exact `train.csv`, 20 copies per card, no real photos,
+no card cropping in training, learning rate 0.0001, 8 epochs, ResNet-18) with one change, trained on aidev's RTX 3080.
+All runs are scored like v0.4.1: cropping when matching, cut-off 0.863. "Right and accepted" counts are shown; the real
+photos are all 151 (val, test and the 16 of #77's check), including the 38 added on 2026-12-02.
+
+| Run | Change | Min | set 151 | MEG es | MEG ev | MEG ev (#77 check) | **All real** | Stress special | Stress other | Wrong accepted (real / stress) | Own card removed (real / stress) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| v0.4.1 | v0.4.1 (v0.4.0, trained on the laptop CPU) | – | 30/30 | 59/60 | 42/45 | 15/16 | 146/151 | 329/330 | 1643/1645 | 0 / 0 | 0 / 1 |
+| base | v0.4.0's training again, on the 3080 | 2.6 | 30/30 | 59/60 | 43/45 | 15/16 | 147/151 | 329/330 | 1642/1645 | 0 / 0 | 0 / 0 |
+| epochs-12 | 12 epochs | 3.4 | 30/30 | 60/60 | 42/45 | 13/16 | 145/151 | 330/330 | 1641/1645 | 0 / 0 | 0 / 0 |
+| epochs-16 | 16 epochs | 4.3 | 30/30 | 58/60 | 39/45 | 15/16 | 142/151 | 330/330 | 1642/1645 | 0 / 0 | 0 / 1 |
+| epochs-20 | 20 epochs | 5.4 | 30/30 | 57/60 | 40/45 | 15/16 | 142/151 | 330/330 | 1642/1645 | 1 / 0 | 1 / 1 |
+| resnet34 | ResNet-34 | 3.3 | 30/30 | 58/60 | 41/45 | 13/16 | 142/151 | 329/330 | 1643/1645 | 0 / 0 | 2 / 1 |
+| resnet50 | ResNet-50 | 4.3 | 30/30 | 58/60 | 40/45 | 12/16 | 140/151 | 327/330 | 1640/1645 | 0 / 0 | 0 / 1 |
+| fp-256 | fingerprint 256 | 2.5 | 30/30 | 60/60 | 42/45 | 13/16 | 145/151 | 330/330 | 1642/1645 | 0 / 0 | 1 / 3 |
+| fp-128 | fingerprint 128 | 2.5 | 30/30 | 57/60 | 40/45 | 13/16 | 140/151 | 329/330 | 1639/1645 | 0 / 0 | 2 / 2 |
+| resnet50-fp-256 | ResNet-50, fingerprint 256 | 4.3 | 30/30 | 59/60 | 42/45 | 13/16 | 144/151 | 330/330 | 1642/1645 | 1 / 0 | 17 / 74 |
+
+- **No change beats v0.4.0's training.** The best run is `base`, v0.4.0's own recipe retrained on the 3080: 147/151 against
+  v0.4.1's 146, with no wrong card and no unindexed card accepted. One photo is the difference between two training runs
+  of the same recipe, not an improvement, so I didn't make it v0.8.0, and **v0.4.1 stays the demo model**.
+- **More epochs at the same learning rate:** 12 epochs about the same (145), 16 and 20 worse (142, 142). 20 epochs
+  accepts one wrong card on a real photo (Steelix 093 as Dialga 095 at 0.891).
+- **Bigger networks:** ResNet-34 142, ResNet-50 140. Both are slower and no better.
+- **Smaller fingerprint:** 256 about the same (145, with 1 more unindexed card accepted), 128 worse (140). ResNet-50 with
+  256 accepts a wrong card on a real photo and **74 stress images with their own card taken out of the index** (v0.4.1: 1).
+  It would often name a card we don't have.
+- The photos every run struggles with are EV's small, glary ones: Nincada 016 (1), Greavard 065 (101), Steelix 093 (2)
+  and Shedinja 061.
+- **Optimistic:** choosing on photos that have been looked at before (most of them more than once) makes the winner look
+  better than it is. Here the winner is v0.4.0's own recipe, so that matters little.
+- Run times: 2.5 to 5.4 minutes each, 33 minutes for all nine.
+
 ## Training on the classroom GPU server (aidev)
 `aidev` (10.254.26.101, user `student`, Ubuntu, RTX 3080 10 GB) trains about 3× faster than the laptop: 163 s against
 536 s for the v0.6.0 settings. Everything lives in `~/eric/poki`: `.venv` (PyTorch 2.15.0+cu132), `code/ml-object-classifier`
