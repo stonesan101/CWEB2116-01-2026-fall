@@ -151,3 +151,32 @@ def test_v04_training_list_is_v040s(tmp_path):
 def test_readme_has_the_story79_report():
     text = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "Story #79" in text and "optimistic" in text.split("Story #79", 1)[1][:4000]
+
+
+# 6. Scored like v0.4.1: cropping when matching, at a fixed cut-off, whatever the run trained with
+
+def test_sweep_scores_with_crop_and_a_fixed_cut_off(data_root, tmp_path, monkeypatch):  # noqa: F811
+    import sweep_matcher
+
+    monkeypatch.setenv("MODEL_ARTIFACT_DIR", str(tmp_path / "models"))
+    monkeypatch.setenv("RESULTS_DIR", str(tmp_path / "results"))
+    seen = []
+    real = sweep_matcher._scores
+
+    def spy(predictor, rows, batch):
+        seen.append((predictor.crop, predictor.threshold))
+        return real(predictor, rows, batch)
+
+    monkeypatch.setattr(sweep_matcher, "_scores", spy)
+    cfg = {"model_version": "x", "data_root": data_root, "pretrained": False, "image_size": 64, "batch_size": 8,
+           "fine_tune_epochs": 0, "export_onnx": False, "device": "cpu", "crop": False}
+    table = sweep_matcher.run_sweep(cfg, {"name": "s", "score_crop": True, "score_threshold": 0.863, "runs": {"a": {}}})
+    assert seen and all(s == (True, 0.863) for s in seen)
+    assert table[0]["score_threshold"] == 0.863 and table[0]["score_crop"] is True
+    meta = json.loads((tmp_path / "models" / "sweep-s-a" / "matcher.json").read_text(encoding="utf-8"))
+    assert meta["crop"] is False, "training stays without cropping"
+
+
+def test_story79_sweep_scores_like_v041():
+    cfg = yaml.safe_load((ROOT / "config" / "sweep79.yaml").read_text(encoding="utf-8"))
+    assert cfg["score_crop"] is True and cfg["score_threshold"] == 0.863
