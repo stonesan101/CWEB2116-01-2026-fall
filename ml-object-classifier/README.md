@@ -238,6 +238,8 @@ exists, so the stress numbers say little about real special cards.
 ## Networks, fingerprint size and epochs (Story #79)
 `embed_dim` adds a projection layer after the backbone (a smaller fingerprint); `architecture` can be resnet18, resnet34 or
 resnet50. `config/sweep79.yaml` ran one change at a time with `sweep_matcher.py`, on aidev.
+Result: no change beats v0.4.0's training, so v0.4.1 stays. The choice was made on real photos already looked at,
+which makes any winner optimistic.
 
 Each run is v0.4.0's training (`data/card-ref-v04`: v0.4.0's exact `train.csv`, 20 copies per card, no real photos,
 no card cropping in training, learning rate 0.0001, 8 epochs, ResNet-18) with one change, trained on aidev's RTX 3080.
