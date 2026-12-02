@@ -300,7 +300,7 @@ class _GuestCard extends StatelessWidget {
       color: AppColors.surface,
       margin: EdgeInsets.zero,
       elevation: 6,
-      shadowColor: Colors.black,
+      shadowColor: AppColors.shadow,
       shape: AppShapes.card,
       child: Padding(
         padding: const EdgeInsets.all(16),

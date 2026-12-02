@@ -107,13 +107,19 @@ class _ResultScreenState extends State<ResultScreen> {
     final repository = widget.historyRepository;
     if (repository == null || _save != _SaveState.idle) return;
 
-    if (!await widget.authService.isLoggedIn()) {
-      if (!mounted || !await _askToLogIn()) return;
-    }
+    // Set before anything is awaited, so a second tap does nothing.
+    setState(() => _save = _SaveState.saving);
+
+    final signedIn =
+        await widget.authService.isLoggedIn() ||
+        (mounted && await _askToLogIn());
     if (!mounted) return;
+    if (!signedIn) {
+      setState(() => _save = _SaveState.idle);
+      return;
+    }
 
     final messenger = ScaffoldMessenger.of(context);
-    setState(() => _save = _SaveState.saving);
     String message;
     try {
       await repository.saveScan(widget.result, thumbnail: widget.imageBytes);

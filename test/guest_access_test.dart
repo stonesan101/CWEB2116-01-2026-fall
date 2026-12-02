@@ -1,11 +1,13 @@
 // Story #48 - Guests can use the whole app; saving needs an account.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_application_1/app.dart';
 import 'package:flutter_application_1/app_routes.dart';
+import 'package:flutter_application_1/models/app_preferences.dart';
 import 'package:flutter_application_1/models/scan_history_entry.dart';
 import 'package:flutter_application_1/models/scan_result.dart';
 import 'package:flutter_application_1/screens/auth/auth_service.dart';
@@ -16,6 +18,9 @@ import 'package:flutter_application_1/screens/scan/result_screen.dart';
 import 'package:flutter_application_1/services/scan_history_repository.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// A valid 1x1 PNG standing in for the captured photo (fake data).
 final Uint8List fakePhoto = base64Decode(
@@ -71,6 +76,71 @@ class StubAuth implements AuthService {
       null;
   @override
   Future<void> signOut() async => signedIn = false;
+}
+
+/// Answers isLoggedIn only when the test completes [answer].
+class SlowAuth extends StubAuth {
+  final answer = Completer<bool>();
+
+  @override
+  Future<bool> isLoggedIn() => answer.future;
+}
+
+/// Runs [body] with a fake auth server that accepts every account. The paths
+/// it was sent are added to [calls].
+Future<void> withFakeServer(
+  List<String> calls,
+  Future<void> Function() body,
+) => http.runWithClient(
+  body,
+  () => MockClient((request) async {
+    calls.add(request.url.path);
+    return http.Response(
+      jsonEncode({'token': 'test-token', 'name': 'Ash'}),
+      200,
+    );
+  }),
+);
+
+/// Opens just the Result screen, so the test controls when [auth] answers.
+Future<RecordingHistoryRepository> openResultWith(
+  WidgetTester tester,
+  AuthService auth,
+) async {
+  tester.view.physicalSize = const Size(1080, 2340);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  final repo = RecordingHistoryRepository();
+  await tester.pumpWidget(
+    MaterialApp(
+      home: ResultScreen(
+        authService: auth,
+        result: ScanResult.placeholder,
+        historyRepository: repo,
+      ),
+    ),
+  );
+  await settle(tester);
+  return repo;
+}
+
+/// Fills in the Log in form and submits it.
+Future<void> submitLogin(WidgetTester tester) async {
+  final login = find.byType(LoginScreen);
+  final fields = find.descendant(
+    of: login,
+    matching: find.byType(TextFormField),
+  );
+  await tester.enterText(fields.at(0), 'ash@test.local');
+  await tester.enterText(fields.at(1), 'Test1234!');
+  final button = find.descendant(
+    of: login,
+    matching: find.widgetWithText(FilledButton, 'Log in'),
+  );
+  await tester.ensureVisible(button);
+  await tester.pump();
+  await tester.tap(button);
+  await settle(tester, 10);
 }
 
 Future<void> settle(WidgetTester tester, [int steps = 6]) async {
@@ -184,34 +254,33 @@ void main() {
   testWidgets('G4 after logging in, the save carries on and Home updates', (
     tester,
   ) async {
-    final repo = await openScanResult(tester);
-    await tapSave(tester);
+    final calls = <String>[];
+    await withFakeServer(calls, () async {
+      final repo = await openScanResult(tester);
+      await tapSave(tester);
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Log in'));
-    await settle(tester);
-    expect(find.byType(LoginScreen), findsOneWidget);
-    expect(repo.saved, isEmpty, reason: 'nothing is saved before logging in');
+      await tester.tap(find.widgetWithText(FilledButton, 'Log in'));
+      await settle(tester);
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(repo.saved, isEmpty, reason: 'nothing is saved before logging in');
 
-    // A successful login stores the token and returns to the result, as
-    // onLoginSuccess does for LoginRouteArgs(returnOnSuccess: true).
-    await const FlutterSecureStorage().write(
-      key: 'auth_token',
-      value: 'test-token',
-    );
-    tester.state<NavigatorState>(find.byType(Navigator)).pop(true);
-    await settle(tester, 8);
+      // The real onLoginSuccess returns to the result instead of Home.
+      await submitLogin(tester);
 
-    expect(find.byType(ResultScreen), findsOneWidget);
-    expect(repo.saved.single.objectName, 'Pikachu');
-    expect(find.text('Saved to History'), findsOneWidget);
+      expect(calls, ['/login']);
+      expect(find.byType(LoginScreen), findsNothing);
+      expect(find.byType(ResultScreen), findsOneWidget);
+      expect(repo.saved.single.objectName, 'Pikachu');
+      expect(find.text('Saved to History'), findsOneWidget);
 
-    // Closing the result returns to a Home that knows the user is now
-    // signed in.
-    await tester.tap(find.byTooltip('Back to Home'));
-    await settle(tester, 8);
-    expect(find.byType(HomeScreen), findsOneWidget);
-    expect(find.text('Guest'), findsNothing);
-    expect(find.text('Trainer'), findsOneWidget);
+      // Closing the result returns to a Home that knows the user is now
+      // signed in.
+      await tester.tap(find.byTooltip('Back to Home'));
+      await settle(tester, 8);
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.text('Guest'), findsNothing);
+      expect(find.text('Ash'), findsOneWidget);
+    });
   });
 
   testWidgets('G5 leaving Login without logging in saves nothing', (
@@ -288,6 +357,119 @@ void main() {
     expect(find.text('The scan could not be saved.'), findsOneWidget);
     expect(find.textContaining('http'), findsNothing);
     expect(find.text('Save to History'), findsOneWidget, reason: 'can retry');
+  });
+
+  testWidgets('G9 register, then log in, then the save carries on', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    await withFakeServer(calls, () async {
+      final repo = await openScanResult(tester);
+      await tapSave(tester);
+      await tester.tap(find.text('Create account'));
+      await settle(tester);
+
+      final register = find.byType(RegisterScreen);
+      final fields = find.descendant(
+        of: register,
+        matching: find.byType(TextFormField),
+      );
+      await tester.enterText(fields.at(0), 'Ash');
+      await tester.enterText(fields.at(1), 'ash@test.local');
+      await tester.enterText(fields.at(2), 'Test1234!');
+      await tester.enterText(fields.at(3), 'Test1234!');
+      final create = find.descendant(
+        of: register,
+        matching: find.widgetWithText(FilledButton, 'Create account'),
+      );
+      await tester.ensureVisible(create);
+      await tester.pump();
+      await tester.tap(create);
+      await settle(tester, 10);
+
+      // A new account still logs in before anything is saved.
+      expect(find.byType(RegisterScreen), findsNothing);
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(repo.saved, isEmpty);
+
+      await submitLogin(tester);
+
+      expect(calls, ['/register', '/login']);
+      expect(find.byType(ResultScreen), findsOneWidget);
+      expect(repo.saved.single.objectName, 'Pikachu');
+      expect(find.text('Saved'), findsOneWidget);
+    });
+  });
+
+  testWidgets('G10 a double tap on Save saves once', (tester) async {
+    final auth = SlowAuth();
+    final repo = await openResultWith(tester, auth);
+
+    await tapSave(tester);
+    await tester.tap(find.text('Save to History'));
+    await tester.pump();
+    auth.answer.complete(true);
+    await settle(tester);
+
+    expect(repo.saved, hasLength(1));
+  });
+
+  testWidgets('G11 a double tap by a guest asks once, and cancel resets it', (
+    tester,
+  ) async {
+    final auth = SlowAuth();
+    final repo = await openResultWith(tester, auth);
+
+    await tapSave(tester);
+    await tester.tap(find.text('Save to History'));
+    await tester.pump();
+    auth.answer.complete(false);
+    await settle(tester);
+
+    expect(find.text('Log in to save'), findsOneWidget);
+    await tester.tap(find.text('Cancel').last);
+    await settle(tester);
+    expect(find.text('Log in to save'), findsNothing);
+    expect(repo.saved, isEmpty);
+
+    // The button works again after cancelling.
+    await tapSave(tester);
+    expect(find.text('Log in to save'), findsOneWidget);
+  });
+
+  testWidgets('G12 guest preferences are kept after reopening the app', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    Future<Finder> openSettings() async {
+      await tester.pumpWidget(
+        ObjectScannerApp(
+          key: UniqueKey(), // a fresh app, as after a restart
+          baseUrl: 'http://localhost:8080',
+          preferences: await AppPreferences.load(),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.text('Settings'));
+      await settle(tester, 3);
+      expect(find.text('Guest'), findsOneWidget);
+      final vibration = find.widgetWithText(SwitchListTile, 'Vibration');
+      await tester.ensureVisible(vibration);
+      await tester.pump();
+      return vibration;
+    }
+
+    var vibration = await openSettings();
+    expect(tester.widget<SwitchListTile>(vibration).value, isTrue);
+    await tester.tap(vibration);
+    await tester.pump();
+
+    vibration = await openSettings();
+    expect(tester.widget<SwitchListTile>(vibration).value, isFalse);
   });
 
   group('MockScanHistoryRepository.saveScan', () {
