@@ -21,6 +21,7 @@ Future<void> startScanFlow(BuildContext context) async {
         imageBytes: card.bytes,
         result: card.result,
         canSave: true,
+        saved: card.saved,
       ),
     );
     if (scanAgain != true) return;

@@ -431,6 +431,14 @@ void main() {
       expect(pages, [null, '20', '40']);
     });
 
+    testWidgets('loads without scrolling when the first page fits', (
+      tester,
+    ) async {
+      await openHistory(tester, server, size: const Size(390, 8000));
+      expect(find.text('Card 1'), findsOneWidget);
+      expect(server.count('history'), 3);
+    });
+
     testWidgets('a failure keeps the list and offers Retry', (tester) async {
       await openHistory(tester, server);
       server.answer = () async => throw http.ClientException('offline');

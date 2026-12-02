@@ -14,13 +14,24 @@ class ScanHistoryException implements Exception {
   String toString() => message;
 }
 
+/// Some of the user's scans, and where the next page starts.
+class ScanHistoryPage {
+  const ScanHistoryPage(this.entries, {this.next});
+
+  final List<ScanHistoryEntry> entries;
+
+  /// Pass to [ScanHistoryRepository.fetchHistory]; null on the last page.
+  final String? next;
+}
+
 /// Where the History screen gets the signed-in user's past scans.
-///
-/// The real implementation will call the history API with the user's token
-/// and fetch thumbnails through authenticated requests.
 abstract class ScanHistoryRepository {
-  /// The signed-in user's scans. Throws [ScanHistoryException] on failure.
-  Future<List<ScanHistoryEntry>> fetchHistory();
+  /// The signed-in user's scans, newest first; the first page, or the one at
+  /// [before]. Throws [ScanHistoryException] on failure.
+  Future<ScanHistoryPage> fetchHistory({String? before});
+
+  /// The photo of a scan, or null when it can't be loaded.
+  Future<Uint8List?> fetchThumbnail(ScanHistoryEntry entry);
 
   /// Saves a new scan to the signed-in user's history. Throws
   /// [ScanHistoryException] when nobody is signed in.
@@ -33,7 +44,7 @@ abstract class ScanHistoryRepository {
   void clear();
 }
 
-/// Mock history used until the history API exists.
+/// Mock history, for tests only.
 class MockScanHistoryRepository implements ScanHistoryRepository {
   MockScanHistoryRepository({
     required this.authService,
@@ -91,15 +102,20 @@ class MockScanHistoryRepository implements ScanHistoryRepository {
   ];
 
   @override
-  Future<List<ScanHistoryEntry>> fetchHistory() async {
+  Future<ScanHistoryPage> fetchHistory({String? before}) async {
     await Future<void>.delayed(delay);
     if (!await authService.isLoggedIn()) {
       throw const ScanHistoryException('Please log in to see your scans.');
     }
-    return [..._seed, ..._saved]
-        .where((e) => !_deletedIds.contains(e.id))
-        .toList();
+    return ScanHistoryPage(
+      [..._seed, ..._saved].where((e) => !_deletedIds.contains(e.id)).toList()
+        ..sort((a, b) => b.scannedAt.compareTo(a.scannedAt)),
+    );
   }
+
+  @override
+  Future<Uint8List?> fetchThumbnail(ScanHistoryEntry entry) async =>
+      entry.thumbnail;
 
   @override
   Future<ScanHistoryEntry> saveScan(

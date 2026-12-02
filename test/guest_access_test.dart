@@ -33,7 +33,11 @@ class RecordingHistoryRepository implements ScanHistoryRepository {
   Object? saveError;
 
   @override
-  Future<List<ScanHistoryEntry>> fetchHistory() async => const [];
+  Future<ScanHistoryPage> fetchHistory({String? before}) async =>
+      const ScanHistoryPage([]);
+
+  @override
+  Future<Uint8List?> fetchThumbnail(ScanHistoryEntry entry) async => null;
 
   @override
   Future<ScanHistoryEntry> saveScan(
@@ -499,12 +503,12 @@ void main() {
       );
 
       await repo.saveScan(card, thumbnail: fakePhoto);
-      final history = await repo.fetchHistory();
+      final history = (await repo.fetchHistory()).entries;
       expect(history.single.result.objectName, 'Eevee');
       expect(history.single.thumbnail, fakePhoto);
 
       repo.clear();
-      expect(await repo.fetchHistory(), isEmpty);
+      expect((await repo.fetchHistory()).entries, isEmpty);
     });
   });
 }
