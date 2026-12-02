@@ -23,6 +23,7 @@ late final UserStore _userStore;
 
 // Routing
 final _router = Router()
+  ..get('/health', _healthHandler)
   ..get('/', _rootHandler)
   ..get('/echo/<message>', _echoHandler)
   ..post('/register', _registerHandler)
@@ -32,6 +33,10 @@ final _router = Router()
   ..patch('/api/account', _updateAccountHandler)
   ..delete('/api/account', _deleteAccountHandler)
   ..post('/api/identify', (Request req) => handleIdentify(req, _jwtSecret, classify: _classifyCard));
+
+Response _healthHandler(Request req) {
+  return Response.ok(jsonEncode({'status': 'healthy'}));
+}
 
 Response _rootHandler(Request req) {
   return Response.ok(jsonEncode({'message': 'Hello, World!'})); // Boot up placeholder text
