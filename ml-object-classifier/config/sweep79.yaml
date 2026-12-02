@@ -1,0 +1,22 @@
+# Story #79 (src/sweep_matcher.py --sweep config/sweep79.yaml), run on aidev. Every run is v0.4.0's training with one
+# change, scored like v0.4.1: cropping when matching, fixed cut-off 0.863.
+name: story79
+removed_limit: 1
+score_crop: true
+score_threshold: 0.863
+base:
+  data_root: data/card-ref-v04   # v0.4.0's train.csv (20 copies per card), the rest linked to data/card-ref
+  crop: false                    # no card cropping in training
+  learning_rate: 0.0001
+  fine_tune_epochs: 8
+  architecture: resnet18
+runs:
+  base: {}
+  epochs-12: {fine_tune_epochs: 12}
+  epochs-16: {fine_tune_epochs: 16}
+  epochs-20: {fine_tune_epochs: 20}
+  resnet34: {architecture: resnet34}
+  resnet50: {architecture: resnet50}
+  fp-256: {embed_dim: 256}
+  fp-128: {embed_dim: 128}
+  resnet50-fp-256: {architecture: resnet50, embed_dim: 256}

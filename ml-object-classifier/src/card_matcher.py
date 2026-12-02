@@ -162,15 +162,31 @@ def load_dataset(data_root, train_photo_cards=()):
                        hashlib.sha256(manifest.read_bytes()).hexdigest(), stress, augment, len(train_photos))
 
 
-def build_backbone(architecture="resnet18", pretrained=True):
-    """The ResNet with its classification head replaced by identity: image -> embedding."""
+ARCHITECTURES = ("resnet18", "resnet34", "resnet50")
+
+
+def check_network(architecture="resnet18", embed_dim=None):
+    """Stop on a network this project doesn't support (#79), before any work."""
+    if architecture not in ARCHITECTURES:
+        raise DatasetError(f"architecture {architecture!r}: use one of {', '.join(ARCHITECTURES)}")
+    if embed_dim is not None and (isinstance(embed_dim, bool) or not isinstance(embed_dim, int) or embed_dim <= 0):
+        raise DatasetError(f"embed_dim {embed_dim!r}: use a positive whole number, or leave it out")
+
+
+def build_backbone(architecture="resnet18", pretrained=True, embed_dim=None):
+    """The ResNet with its classification head replaced: image -> embedding (the card's fingerprint).
+
+    Without embed_dim the head is removed and the fingerprint is the backbone's output (512 for ResNet-18 and -34,
+    2048 for ResNet-50). With it, a linear layer projects that to embed_dim numbers (#79).
+    """
+    check_network(architecture, embed_dim)
     ctor = getattr(models, architecture)
     try:
         model = ctor(weights="DEFAULT" if pretrained else None)
     except Exception as e:  # e.g. offline
         log.warning("Could not load pretrained weights (%s); using random init", type(e).__name__)
         model = ctor(weights=None)
-    model.fc = nn.Identity()
+    model.fc = nn.Linear(model.fc.in_features, embed_dim) if embed_dim else nn.Identity()
     return model.eval()
 
 
@@ -518,7 +534,7 @@ class CardPredictor:
     def load(cls, model_dir):
         folder = Path(model_dir)
         meta = json.loads((folder / "matcher.json").read_text(encoding="utf-8"))
-        model = build_backbone(meta["architecture"], pretrained=False)
+        model = build_backbone(meta["architecture"], pretrained=False, embed_dim=meta.get("embed_dim"))
         model.load_state_dict(torch.load(folder / "backbone.pt", map_location="cpu", weights_only=True))
         return cls(model.eval(), CardIndex.load(folder), meta["image_size"], meta["threshold"],
                    meta["model_version"], meta.get("train_photo_cards", []), meta.get("crop", False))
