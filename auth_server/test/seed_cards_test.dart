@@ -56,7 +56,7 @@ Map<String, Object?> _card(String number, String name,
       if (image) 'image': 'https://img.test/test/$number',
     };
 
-/// Answers /cards/<id> from [cards]; anything else is a 404.
+/// Answers `/cards/<id>` from [cards]; anything else is a 404.
 class FakeTcgdex {
   FakeTcgdex(this.cards);
 
