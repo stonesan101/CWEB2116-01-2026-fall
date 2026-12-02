@@ -323,18 +323,33 @@ void main() {
       expect(find.byType(NavigationBar), findsNothing);
     });
 
-    testWidgets('signed-out users only see Sign in required', (
+    // Story #48: guests get preferences and app info, but no profile or
+    // sign out.
+    testWidgets('guests see preferences, app info and Log in', (
       WidgetTester tester,
     ) async {
       FlutterSecureStorage.setMockInitialValues({});
       await openSettings(tester);
 
-      expect(find.text('Sign in required'), findsOneWidget);
-      // No profile, preferences or sign out without a session.
-      expect(find.text('Preferences'), findsNothing);
-      expect(find.text('Animations'), findsNothing);
+      expect(find.text('Sign in required'), findsNothing);
+      expect(find.text('Guest'), findsOneWidget);
+      expect(find.text('Signed in'), findsNothing);
+      expect(find.text('Preferences'), findsOneWidget);
+      expect(find.text('Animations'), findsOneWidget);
+      expect(find.text('Vibration'), findsOneWidget);
+      expect(find.text('Create account'), findsOneWidget);
+      await scrollTo(tester, find.text('1.0.0'));
+      expect(find.text('Poki App'), findsWidgets);
       expect(find.text('Sign out'), findsNothing);
 
+      // Guests can change preferences too.
+      final animations = find.widgetWithText(SwitchListTile, 'Animations');
+      await tester.ensureVisible(animations);
+      await tester.tap(animations);
+      await tester.pump();
+      expect(tester.widget<SwitchListTile>(animations).value, isFalse);
+
+      await tester.ensureVisible(find.text('Log in'));
       await tester.tap(find.text('Log in'));
       for (var i = 0; i < 5; i++) {
         await tester.pump(const Duration(milliseconds: 100));
