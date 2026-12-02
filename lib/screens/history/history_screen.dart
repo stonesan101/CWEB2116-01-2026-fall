@@ -155,7 +155,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
           style: TextStyle(color: AppColors.textPrimary),
         ),
         content: Text(
-          '${entry.result.displayName} will be removed from your history.',
+          '${entry.result.known ? entry.result.displayName : 'This scan'} '
+          'will be removed from your history.',
           style: const TextStyle(color: AppColors.textSecondary),
         ),
         actions: [

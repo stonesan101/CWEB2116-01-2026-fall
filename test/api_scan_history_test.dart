@@ -334,6 +334,13 @@ void main() {
       await openHistory(tester, server);
       expect(find.text('Not recognised'), findsOneWidget);
       expect(find.textContaining('confidence'), findsNothing);
+
+      await tester.tap(find.byTooltip('Delete scan'));
+      await settle(tester, 3);
+      expect(
+        find.text('This scan will be removed from your history.'),
+        findsOneWidget,
+      );
     });
 
     for (final (name, size) in [
