@@ -237,6 +237,8 @@ def train(cfg, overwrite=False, fresh=False):
         "seed": cfg.get("seed", 42),
         "augment_profile": ds.augment.get("profile"),
         "variants_per_card": ds.augment.get("variants_per_card"),
+        "extra_variants": ds.augment.get("extra_variants", {}),
+        "extra_images": ds.augment.get("extra_images", 0),
         "fine_tune_epochs": epochs,
         "fine_tune_history": history,
         "card_count": len(ds.names),

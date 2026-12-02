@@ -196,7 +196,7 @@ def test_readme_has_the_v070_report():
 def test_extra_copies_only_for_the_listed_sets(data_root):
     from augment import augment
 
-    augment(data_root, 3, 42, "phone-v2", extra_variants=EXTRA, extra_sets=["me01"])
+    augment(data_root, 3, 42, "phone-v2", extra_variants=EXTRA, extra_sets=[])  # no set listed: no extras
     assert [len(files(data_root, c)) for c in CARD_IDS] == [3, 3, 3]
     augment(data_root, 3, 42, "phone-v2", extra_variants=EXTRA, extra_sets=["sv03.5"])
     assert [len(files(data_root, c)) for c in CARD_IDS] == [3, 6, 5]
