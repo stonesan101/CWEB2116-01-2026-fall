@@ -16,6 +16,7 @@ import 'screens/auth/register_screen.dart';
 import 'services/card_details_api.dart';
 import 'services/identify_api.dart';
 import 'services/random_pokemon_api.dart';
+import 'config/app_config.dart';
 
 class ObjectScannerApp extends StatelessWidget {
   ObjectScannerApp({
@@ -31,7 +32,8 @@ class ObjectScannerApp extends StatelessWidget {
 
   ObjectScannerApp._(Key? key, this._auth, String baseUrl, this.session,
       this._preferences, this._historyOverride, CardDetailsLoader? cardDetails)
-      : _cardDetails = cardDetails ?? CardDetailsApi().fetch,
+      : _cardDetails = cardDetails ?? 
+      CardDetailsApi(baseUrl: Uri.parse(AppConfig.tcgDexBaseUrl)).fetch,
         _identifyApi = IdentifyApi(
           baseUrl: Uri.parse(baseUrl),
           tokenProvider: _auth.getToken,
