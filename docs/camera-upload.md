@@ -55,8 +55,10 @@ requests are limited to 10 a minute per IP address.
 | 415    | `INVALID_FILE`, `UNSUPPORTED_MEDIA_TYPE` | Not an image (checked by its bytes), or not multipart |
 | 429    | `RATE_LIMITED`           | A guest (no token) sent more than 10 scans in a minute |
 
-The image is held only in memory and the client's filename is ignored, so
-an upload cannot write to or choose a path on the server.
+The client's filename is ignored, so an upload cannot choose a path on the
+server. With a database, a signed-in user's photo and result are saved and
+`data.scanId` is the new scan's id; otherwise it is `null`. Guest photos are
+only held in memory. See [Saving scans](database.md#saving-scans-story-55).
 
 ## Test it
 
