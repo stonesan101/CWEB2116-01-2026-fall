@@ -146,6 +146,7 @@ Pokémon card images and text are © Nintendo / Creatures / GAME FREAK / The Pok
 ## Known limitations
 - Only two sets (395 cards): Scarlet & Violet 151 and Mega Evolution. Cards from any other set aren't known.
 - 19 of the 188 me01 cards have real photos (67, two people, two phones), and 5 of those are training cards. The other 169 are synthetic-only estimates. The unknown threshold of v0.4.0 (0.863) was picked from sv03.5 photos alone.
+- `data/card-ref/fresh/` holds 16 photos of 7 me01 cards (EV, iPhone) that only judged finished models. They are never trained on, tuned on or tested on again; see `FRESH_CHECK.md`.
 - The matcher can crop to the card before matching (#77, `crop: true`). A crop can only add a look at the photo; the whole photo always counts too.
 - 46 me01 photos of 14 cards are held out. One or two photos either way don't prove a difference between two models.
 - TCGdex images are clean, flat scans. `phone-v2` (#49) adds tilt, rotation, glare, blur, motion blur, sensor noise, shadows, color casts, screen moiré, cards cut off by the frame edge, low-resolution resampling, lighting changes and plain backgrounds. It does not add sleeves, holo foil shine, fingers or real clutter, so accuracy on synthetic images (including the stress set) is an estimate. The real-photo test set is the honest number.
