@@ -219,6 +219,22 @@ Sideways photos: EV's two sideways Xerneas photos match the wrong card in v0.4.0
 | Location | `C:/ml-artifacts/models/card-matcher-v0.5.0/`, results in `C:/ml-artifacts/results/card-matcher-v0.5.0/` |
 | Known limitations | 46 held-out me01 photos, all in plastic holders, from two phones. Differences of one or two photos aren't proof. The test photos have now been looked at to compare models, so a later choice should use new photos. |
 
+## More copies of the special Mega Evolution cards (Story #78)
+`augment.extra_variants` in `config/dataset.yaml` gives chosen rarities more `phone-v2` copies, only in the sets of
+`extra_variants_sets` (set 151 uses the same rarity names). The 66 special me01 cards (Mega ex, illustration rares, ultra
+rares, special illustration rares, Mega Hyper Rares) get 60 copies instead of 20: 2,640 more images, 10,935 in all. Every
+other card's copies, and the stress set, are byte-identical to before.
+
+### Completion report: card-matcher-v0.7.0 (2026-12-02): no better, one extra wrong card, v0.4.1 stays
+v0.7.0 is v0.4.0's training (8 epochs, lr 0.0001, 224 px, seed 42, no card cropping, no real photos) plus the extra
+copies, trained on aidev's RTX 3080 in 201 s. `card-matcher-v0.7.1` is the same model cropping when matching
+(`copy_model.py`). The comparison rules were committed first ([docs/V07_CHECK.md](docs/V07_CHECK.md)): every real
+photo as a test photo, cut-off 0.863. On all 113 real photos v0.4.1 and v0.7.1 both accept 111, with no wrong card. On
+the stress set, synthetic like the training copies, v0.7.1 gets all 330 special-card images right and accepted (v0.4.1:
+329), but on the other cards it accepts one wrong card (Nidoran♀ as Snom, 0.864), which v0.4.1 doesn't. By the rule
+agreed with E (no regression, no extra wrong cards), **v0.4.1 stays the demo model**. No real photo of a special card
+exists, so the stress numbers say little about real special cards.
+
 ## Training on the classroom GPU server (aidev)
 `aidev` (10.254.26.101, user `student`, Ubuntu, RTX 3080 10 GB) trains about 3× faster than the laptop: 163 s against
 536 s for the v0.6.0 settings. Everything lives in `~/eric/poki`: `.venv` (PyTorch 2.15.0+cu132), `code/ml-object-classifier`
