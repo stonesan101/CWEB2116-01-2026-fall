@@ -6,8 +6,8 @@ import 'package:flutter/material.dart';
 import '../../app_routes.dart';
 import '../../models/scan_result.dart';
 import '../../services/card_details_api.dart';
+import '../../services/scan_history_repository.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/sign_in_required.dart';
 import '../../widgets/spinning_poke_ball.dart';
 import '../auth/auth_service.dart';
 
@@ -16,11 +16,16 @@ class ResultScreenArgs {
   const ResultScreenArgs({
     this.imageBytes,
     this.result = ScanResult.placeholder,
+    this.canSave = false,
   });
 
   /// The photo the user just captured; kept in memory only.
   final Uint8List? imageBytes;
   final ScanResult result;
+
+  /// True for a new scan, which can be saved to History. False when the
+  /// result was opened from History, where it is already saved.
+  final bool canSave;
 }
 
 /// The user's answer to "Was this result correct?".
@@ -32,6 +37,9 @@ enum ResultFeedback { correct, incorrect }
 /// When the scanner couldn't recognise the card, or its details can't be
 /// looked up, it says so and offers Retake instead (Story #53).
 ///
+/// Guests see the full result too; saving it asks them to log in or create
+/// an account first (Story #48).
+///
 /// Pops with `true` when the user taps Scan Again or Retake, and `false` (or
 /// nothing) when they are done.
 class ResultScreen extends StatefulWidget {
@@ -41,6 +49,7 @@ class ResultScreen extends StatefulWidget {
     required this.result,
     this.imageBytes,
     this.loadCardDetails,
+    this.historyRepository,
   });
 
   final AuthService authService;
@@ -50,23 +59,25 @@ class ResultScreen extends StatefulWidget {
   /// Looks up the matched card; without one a matched card can't be shown.
   final CardDetailsLoader? loadCardDetails;
 
+  /// Where Save to History stores the scan; the button is hidden when null.
+  final ScanHistoryRepository? historyRepository;
+
   @override
   State<ResultScreen> createState() => _ResultScreenState();
 }
 
-class _ResultScreenState extends State<ResultScreen> {
-  /// Results belong to the signed-in user, so check the session first.
-  late final Future<bool> _signedIn;
+enum _SaveState { idle, saving, saved }
 
+class _ResultScreenState extends State<ResultScreen> {
   /// The matched card's details, when there is a card to look up.
   Future<CardDetails?>? _details;
 
   ResultFeedback? _feedback;
+  _SaveState _save = _SaveState.idle;
 
   @override
   void initState() {
     super.initState();
-    _signedIn = widget.authService.isLoggedIn();
     _loadDetails();
   }
 
@@ -88,6 +99,96 @@ class _ResultScreenState extends State<ResultScreen> {
     } catch (_) {
       return null;
     }
+  }
+
+  /// Saves the scan to History. Guests are asked to log in or create an
+  /// account first, then the save carries on.
+  Future<void> _saveScan() async {
+    final repository = widget.historyRepository;
+    if (repository == null || _save != _SaveState.idle) return;
+
+    // Set before anything is awaited, so a second tap does nothing.
+    setState(() => _save = _SaveState.saving);
+
+    final signedIn =
+        await widget.authService.isLoggedIn() ||
+        (mounted && await _askToLogIn());
+    if (!mounted) return;
+    if (!signedIn) {
+      setState(() => _save = _SaveState.idle);
+      return;
+    }
+
+    final messenger = ScaffoldMessenger.of(context);
+    String message;
+    try {
+      await repository.saveScan(widget.result, thumbnail: widget.imageBytes);
+      message = 'Saved to History';
+      if (mounted) setState(() => _save = _SaveState.saved);
+    } on ScanHistoryException catch (e) {
+      message = e.message;
+      if (mounted) setState(() => _save = _SaveState.idle);
+    } catch (_) {
+      // Never show raw errors (paths, URLs, stack traces) to the user.
+      message = 'The scan could not be saved.';
+      if (mounted) setState(() => _save = _SaveState.idle);
+    }
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Offers Log in or Create account. True once the user is signed in.
+  Future<bool> _askToLogIn() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text(
+          'Log in to save',
+          style: TextStyle(color: AppColors.textPrimary),
+        ),
+        content: const Text(
+          'Log in or create a free account to save this scan to your History.',
+          style: TextStyle(color: AppColors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.textSecondary,
+            ),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(AppRoutes.register),
+            style: TextButton.styleFrom(foregroundColor: AppColors.yellow),
+            child: const Text('Create account'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(AppRoutes.login),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.yellow,
+              foregroundColor: AppColors.surface,
+            ),
+            child: const Text('Log in'),
+          ),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) return false;
+
+    final navigator = Navigator.of(context);
+    if (choice == AppRoutes.register) {
+      // A new account still has to log in, so Login opens next.
+      final created = await navigator.pushNamed(AppRoutes.register);
+      if (created != true || !mounted) return false;
+    }
+    await navigator.pushNamed(
+      AppRoutes.login,
+      arguments: const LoginRouteArgs(returnOnSuccess: true),
+    );
+    return widget.authService.isLoggedIn();
   }
 
   void _giveFeedback(ResultFeedback feedback) {
@@ -127,23 +228,7 @@ class _ResultScreenState extends State<ResultScreen> {
         // are short, and stretching the card panels looked broken.
         body: ScrollConfiguration(
           behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
-          child: FutureBuilder<bool>(
-            future: _signedIn,
-            builder: (context, snapshot) {
-              // Show nothing until the session check has finished.
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const _Loading();
-              }
-              // A failed check counts as signed out.
-              if (snapshot.data != true) {
-                return SignInRequired(
-                  message: 'Log in to see the results of your scans.',
-                  onLogIn: () => Navigator.pushNamed(context, AppRoutes.login),
-                );
-              }
-              return _buildResult(context);
-            },
-          ),
+          child: _buildResult(context),
         ),
       ),
     );
@@ -247,6 +332,10 @@ class _ResultScreenState extends State<ResultScreen> {
         ),
         const SizedBox(height: 24),
 
+        if (widget.historyRepository != null) ...[
+          _SaveButton(state: _save, onPressed: _saveScan),
+          const SizedBox(height: 12),
+        ],
         _PrimaryButton(
           icon: Icons.camera_alt,
           label: 'Scan Again',
@@ -286,6 +375,41 @@ class _PrimaryButton extends StatelessWidget {
       onPressed: onPressed,
       icon: Icon(icon),
       label: Text(label),
+    );
+  }
+}
+
+/// Save to History; shows progress, then stays as a disabled "Saved".
+class _SaveButton extends StatelessWidget {
+  const _SaveButton({required this.state, required this.onPressed});
+
+  final _SaveState state;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.yellow,
+        disabledForegroundColor: AppColors.textSecondary,
+        side: BorderSide(
+          color: state == _SaveState.idle
+              ? AppColors.yellow
+              : AppColors.textSecondary,
+        ),
+        padding: const EdgeInsets.symmetric(vertical: 14),
+      ),
+      onPressed: state == _SaveState.idle ? onPressed : null,
+      icon: switch (state) {
+        _SaveState.saving => const SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+        _SaveState.saved => const Icon(Icons.check),
+        _SaveState.idle => const Icon(Icons.bookmark_add_outlined),
+      },
+      label: Text(state == _SaveState.saved ? 'Saved' : 'Save to History'),
     );
   }
 }

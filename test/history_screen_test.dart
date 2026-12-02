@@ -76,6 +76,22 @@ class FakeHistoryRepository implements ScanHistoryRepository {
     throw response;
   }
 
+  final saved = <ScanResult>[];
+
+  @override
+  Future<ScanHistoryEntry> saveScan(
+    ScanResult result, {
+    Uint8List? thumbnail,
+  }) async {
+    saved.add(result);
+    return ScanHistoryEntry(
+      id: 'saved-${saved.length}',
+      result: result,
+      scannedAt: DateTime(2026, 11, 28),
+      thumbnail: thumbnail,
+    );
+  }
+
   @override
   Future<void> deleteEntry(ScanHistoryEntry e) async {
     if (deleteError != null) throw deleteError!;
@@ -364,14 +380,23 @@ void main() {
     expect(find.text('Pikachu'), findsOneWidget);
   });
 
-  testWidgets('S1 only a signed-in user sees history', (tester) async {
+  // Story #48: guests can open History, but never see anyone's scans.
+  testWidgets('S1 guests see a guest view, not history', (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
     final repo = FakeHistoryRepository([sample]);
     await openHistory(tester, repository: repo);
 
-    expect(find.text('Sign in required'), findsOneWidget);
+    expect(find.text('Save your scans'), findsOneWidget);
+    expect(find.text('Start Scanning'), findsOneWidget);
+    expect(find.text('Log in'), findsOneWidget);
+    expect(find.text('Create account'), findsOneWidget);
+    expect(find.text('Sign in required'), findsNothing);
     expect(find.text('Pikachu'), findsNothing);
     expect(repo.fetchCount, 0, reason: 'history is not even requested');
+
+    await tester.tap(find.text('Log in'));
+    await settle(tester);
+    expect(find.byType(LoginScreen), findsOneWidget);
   });
 
   testWidgets('S2 history is cleared on log-out', (tester) async {

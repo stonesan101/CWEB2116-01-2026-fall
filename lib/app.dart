@@ -60,6 +60,7 @@ class ObjectScannerApp extends StatelessWidget {
       title: 'Poki App',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
+      navigatorObservers: [appRouteObserver],
       home: MainShell(
         authService: _auth,
         session: session,
@@ -67,13 +68,35 @@ class ObjectScannerApp extends StatelessWidget {
         historyRepository: _history,
       ),
       routes: {
-        AppRoutes.login: (context) => LoginScreen(
-              authService: _auth,
-              onLoginSuccess: () => Navigator.of(context)
-                  .pushNamedAndRemoveUntil(AppRoutes.home, (route) => false),
-              onRegisterTap: () =>
-                  Navigator.of(context).pushNamed(AppRoutes.register),
-            ),
+        AppRoutes.login: (context) {
+          final args = ModalRoute.of(context)?.settings.arguments;
+          final returnOnSuccess =
+              args is LoginRouteArgs && args.returnOnSuccess;
+          return LoginScreen(
+            authService: _auth,
+            onLoginSuccess: () {
+              final navigator = Navigator.of(context);
+              if (returnOnSuccess) {
+                navigator.pop(true);
+              } else {
+                navigator.pushNamedAndRemoveUntil(
+                    AppRoutes.home, (route) => false);
+              }
+            },
+            onRegisterTap: () =>
+                Navigator.of(context).pushNamed(AppRoutes.register),
+            // Guests can use the whole app (Story #48).
+            onContinueAsGuest: () {
+              final navigator = Navigator.of(context);
+              if (navigator.canPop()) {
+                navigator.pop(false);
+              } else {
+                navigator.pushNamedAndRemoveUntil(
+                    AppRoutes.home, (route) => false);
+              }
+            },
+          );
+        },
         AppRoutes.register: (context) => RegisterScreen(
               authService: _auth,
               onRegisterSuccess: () {
@@ -82,7 +105,7 @@ class ObjectScannerApp extends StatelessWidget {
                     content: Text('Account created. Please log in.'),
                   ),
                 );
-                Navigator.of(context).pop();
+                Navigator.of(context).pop(true);
               },
               onLoginTap: () => Navigator.of(context).pop(),
             ),
@@ -106,6 +129,7 @@ class ObjectScannerApp extends StatelessWidget {
             imageBytes: resultArgs.imageBytes,
             result: resultArgs.result,
             loadCardDetails: _cardDetails,
+            historyRepository: resultArgs.canSave ? _history : null,
           );
         },
       },

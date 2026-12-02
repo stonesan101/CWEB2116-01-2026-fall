@@ -30,7 +30,7 @@ Result screen (Story #9) with the photo and the result.
    flutter run
    ```
 
-3. Register or log in, tap **Start Scanning**, take a photo and tap
+3. Tap **Start Scanning** (as a guest, or after logging in), take a photo and tap
    **Find Card**. The Result screen opens with your photo and the server's
    answer. Until the ML model is served, the server returns `unclassified`,
    which the app shows as **Unknown card, 0%**.
@@ -41,16 +41,19 @@ the API layer.
 
 ## API contract
 
-`POST /api/identify` with `Authorization: Bearer <jwt>` and a
-`multipart/form-data` body that has exactly one field, `image`.
+`POST /api/identify` with a `multipart/form-data` body that has exactly one
+field, `image`. `Authorization: Bearer <jwt>` is optional: guests scan
+without it (Story #48), but a token that is sent must be valid. Guest
+requests are limited to 10 a minute per IP address.
 
 | Status | `error.code`             | When |
 |--------|--------------------------|------|
 | 200    | (none, `success: true`)  | Valid JPEG / PNG / WebP up to 5 MB |
 | 400    | `INVALID_UPLOAD`, `IMAGE_REQUIRED` | Missing, extra or malformed parts |
-| 401    | `AUTH_REQUIRED`, `AUTH_INVALID` | No token, or an invalid or expired token |
+| 401    | `AUTH_INVALID`           | An invalid or expired token, or a non-Bearer `Authorization` header |
 | 413    | `FILE_TOO_LARGE`         | Image over 5 MB |
 | 415    | `INVALID_FILE`, `UNSUPPORTED_MEDIA_TYPE` | Not an image (checked by its bytes), or not multipart |
+| 429    | `RATE_LIMITED`           | A guest (no token) sent more than 10 scans in a minute |
 
 The image is held only in memory and the client's filename is ignored, so
 an upload cannot write to or choose a path on the server.

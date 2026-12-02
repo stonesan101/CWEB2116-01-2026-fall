@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app_routes.dart';
 import '../../models/app_preferences.dart';
 import '../../models/user_session.dart';
 import '../../services/scan_history_repository.dart';
@@ -27,13 +28,48 @@ class MainShell extends StatefulWidget {
   State<MainShell> createState() => _MainShellState();
 }
 
-class _MainShellState extends State<MainShell> {
+class _MainShellState extends State<MainShell> with RouteAware {
   static const _homeIndex = 0;
   static const _settingsIndex = 2;
 
   int selectedIndex = _homeIndex;
 
+  /// Login state the tabs were built with, and a key that rebuilds them.
+  bool? _signedIn;
+  int _authGeneration = 0;
+
   void _selectTab(int index) => setState(() => selectedIndex = index);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.authService.isLoggedIn().then((v) => _signedIn = v);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route != null) appRouteObserver.subscribe(this, route);
+  }
+
+  @override
+  void dispose() {
+    appRouteObserver.unsubscribe(this);
+    super.dispose();
+  }
+
+  /// A screen on top closed. A guest may have logged in there (e.g. to save
+  /// a scan, Story #48), so rebuild the tabs if the login state changed.
+  @override
+  void didPopNext() async {
+    final signedIn = await widget.authService.isLoggedIn();
+    if (!mounted || signedIn == _signedIn) return;
+    setState(() {
+      _signedIn = signedIn;
+      _authGeneration++;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -62,7 +98,10 @@ class _MainShellState extends State<MainShell> {
         if (!didPop) _selectTab(_homeIndex);
       },
       child: Scaffold(
-        body: pages[selectedIndex],
+        body: KeyedSubtree(
+          key: ValueKey(_authGeneration),
+          child: pages[selectedIndex],
+        ),
         // Same color as the page with a faint top edge (like the cards), so
         // the bar blends in instead of sitting on top as a separate block.
         bottomNavigationBar: DecoratedBox(

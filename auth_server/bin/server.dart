@@ -21,6 +21,9 @@ late final ImageClassifier _classifyCard;
 /// MySQL when DB_HOST is set (Story #12), otherwise in memory.
 late final UserStore _userStore;
 
+/// Guests can scan without logging in, at most 10 times a minute (Story #48).
+final _guestLimiter = GuestRateLimiter();
+
 // Routing
 final _router = Router()
   ..get('/', _rootHandler)
@@ -31,7 +34,8 @@ final _router = Router()
   ..get('/admin', _adminHandler)
   ..patch('/api/account', _updateAccountHandler)
   ..delete('/api/account', _deleteAccountHandler)
-  ..post('/api/identify', (Request req) => handleIdentify(req, _jwtSecret, classify: _classifyCard));
+  ..post('/api/identify', (Request req) => handleIdentify(req, _jwtSecret,
+      classify: _classifyCard, guestLimiter: _guestLimiter));
 
 Response _rootHandler(Request req) {
   return Response.ok(jsonEncode({'message': 'Hello, World!'})); // Boot up placeholder text
