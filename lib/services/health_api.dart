@@ -3,7 +3,11 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-/// What a health check found.
+/// Something that checks the backend and says how it went.
+/// [HealthApi.check] fits this, and tests can pass a fake.
+typedef HealthChecker = Future<HealthStatus> Function();
+
+/// The status of a health check.
 enum HealthStatus { healthy, unreachable, timeout, invalidResponse }
 
 /// Asks our backend (auth_server) whether it is running, using GET /health.

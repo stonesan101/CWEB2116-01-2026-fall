@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../models/app_preferences.dart';
 import '../../models/user_session.dart';
+import '../../services/health_api.dart';
 import '../../services/scan_history_repository.dart';
 import '../../theme/app_theme.dart';
 import '../auth/auth_service.dart';
@@ -16,12 +17,16 @@ class MainShell extends StatefulWidget {
     required this.session,
     required this.preferences,
     required this.historyRepository,
+    required this.healthChecker,
   });
 
   final AuthService authService;
   final UserSession session;
   final AppPreferences preferences;
   final ScanHistoryRepository historyRepository;
+
+  /// Passed on to Home, which uses it for the online/offline status (#10).
+  final HealthChecker healthChecker;
 
   @override
   State<MainShell> createState() => _MainShellState();
@@ -42,6 +47,7 @@ class _MainShellState extends State<MainShell> {
         authService: widget.authService,
         session: widget.session,
         preferences: widget.preferences,
+        healthChecker: widget.healthChecker,
         onOpenSettings: () => _selectTab(_settingsIndex),
       ),
       HistoryScreen(

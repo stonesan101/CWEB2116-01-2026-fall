@@ -9,6 +9,8 @@ import '../../models/user_session.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/spinning_poke_ball.dart';
 
+import '../../services/health_api.dart';
+
 /// Dashboard: user status, the main scan action and recent scans.
 /// History and Settings live in the bottom navigation bar. Runs entirely on
 /// local data, no backend needed.
@@ -18,11 +20,13 @@ class HomeScreen extends StatefulWidget {
     required this.authService,
     required this.session,
     required this.preferences,
+    required this.healthChecker,
     required this.onOpenSettings,
   });
 
   final AuthService authService;
   final UserSession session;
+  final HealthChecker healthChecker;
 
   /// The Animations switch in Settings turns the dashboard motion off.
   final AppPreferences preferences;
