@@ -186,10 +186,11 @@ def test_sweep_config_is_small_and_valid():
     check_runs(cfg["runs"])
 
 
-def test_config_is_v060_with_crop():
+def test_sweep_settings_are_not_in_the_v070_config():
+    """#78 trains v0.7.0 with v0.4.0's settings; v0.6.0 came from the sweep (crop on)."""
     cfg = yaml.safe_load((ROOT / "config" / "training.yaml").read_text(encoding="utf-8"))["card_matcher"]
-    assert cfg["model_version"] == "card-matcher-v0.6.0"
-    assert cfg["crop"] is True
+    assert cfg["model_version"] == "card-matcher-v0.7.0"
+    assert cfg["crop"] is False
 
 
 def test_readme_has_the_runs_and_the_v060_report():

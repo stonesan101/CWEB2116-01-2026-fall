@@ -33,9 +33,10 @@ def snapshot(root):
 FIVE = ["me01-031", "me01-033", "me01-043", "me01-048", "me01-064"]
 
 
-def test_the_five_agreed_cards_are_listed():
+def test_no_training_cards_are_listed_for_v070():
+    """#78: v0.7.0 trains like v0.4.0, without real photos (v0.5.0 and v0.6.0 used FIVE)."""
     cfg = yaml.safe_load((ROOT / "config" / "dataset.yaml").read_text(encoding="utf-8"))
-    assert sorted(cfg["photos"]["train_cards"]) == FIVE
+    assert cfg["photos"]["train_cards"] == []
 
 
 def test_both_configs_list_the_same_training_cards():
