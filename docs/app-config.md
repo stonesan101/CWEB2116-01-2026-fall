@@ -39,19 +39,20 @@ works while developing.
 
 ## Health check
 
-- **Server:** `GET /health` on auth_server returns `200 {"status":"healthy"}`. No login needed.
+- **Server:** `GET /api/health` on auth_server returns `200 {"status":"ok"}`. No login needed. Story #54 will add `version` and
+  dependency `checks` (database, card matcher).
 - **App:** `HealthApi` (`lib/services/health_api.dart`) calls it once when Home opens. The result is `healthy`,
   `unreachable` (no connection), `timeout` (no reply in 5 seconds) or `invalidResponse` (wrong status or body).
 - **Shown:** Home's status line drops "Offline mode" only when the server is healthy. Until the check answers, it shows
   "Offline mode".
 - **Logged:** one line in the `flutter run` terminal, e.g. `Backend health: healthy`. Only the status name is logged.
 
-Try it by hand: start the server, then `curl http://localhost:8080/health`.
+Try it by hand: start the server, then `curl http://localhost:8080/api/health`.
 
 ## Tests
 
 ```powershell
 flutter test test/health_api_test.dart          # HealthApi: healthy, server error, bad JSON, offline, timeout
 flutter test test/widget_test.dart              # Home shows/hides "Offline mode"
-dart test auth_server/test/server_test.dart     # GET /health on the server
+dart test auth_server/test/server_test.dart     # GET /api/health on the server
 ```

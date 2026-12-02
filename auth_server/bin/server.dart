@@ -30,7 +30,7 @@ final _guestLimiter = GuestRateLimiter();
 
 // Routing
 final _router = Router()
-  ..get('/health', _healthHandler)
+  ..get('/api/health', _healthHandler)
   ..get('/', _rootHandler)
   ..get('/echo/<message>', _echoHandler)
   ..post('/register', _registerHandler)
@@ -45,7 +45,7 @@ final _router = Router()
       guestLimiter: _guestLimiter));
 
 Response _healthHandler(Request req) {
-  return Response.ok(jsonEncode({'status': 'healthy'}));
+  return Response.ok(jsonEncode({'status': 'ok'}));
 }
 
 Response _rootHandler(Request req) {

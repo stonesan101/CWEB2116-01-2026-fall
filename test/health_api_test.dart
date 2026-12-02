@@ -16,16 +16,16 @@ void main() {
       HealthApi(baseUrl: baseUrl, client: MockClient(handler), timeout: timeout);
 
   group('HealthApi', () {
-    test('healthy server returns healthy and calls GET /health', () async {
+    test('healthy server returns healthy and calls GET /api/health', () async {
       late http.Request sent;
       final api = apiWith((request) async {
         sent = request;
-        return http.Response('{"status":"healthy"}', 200);
+        return http.Response('{"status":"ok"}', 200);
       });
 
       expect(await api.check(), HealthStatus.healthy);
       expect(sent.method, 'GET');
-      expect(sent.url.toString(), 'http://localhost:8080/health');
+      expect(sent.url.toString(), 'http://localhost:8080/api/health');
     });
 
     test('server error returns invalidResponse', () async {
@@ -38,7 +38,7 @@ void main() {
       expect(await api.check(), HealthStatus.invalidResponse);
     });
 
-    test('JSON without "status": "healthy" returns invalidResponse', () async {
+    test('JSON without "status": "ok" returns invalidResponse', () async {
       final api = apiWith((_) async => http.Response('{}', 200));
       expect(await api.check(), HealthStatus.invalidResponse);
     });

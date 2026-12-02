@@ -87,7 +87,7 @@ class SlowAuth extends StubAuth {
   Future<bool> isLoggedIn() => answer.future;
 }
 
-/// A fake backend health check (#10), so these tests never send GET /health
+/// A fake backend health check (#10), so these tests never send GET /api/health
 /// and only the auth requests they expect show up in [withFakeServer]'s calls.
 Future<HealthStatus> serverDown() async => HealthStatus.unreachable;
 

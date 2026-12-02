@@ -10,7 +10,7 @@ typedef HealthChecker = Future<HealthStatus> Function();
 /// The status of a health check.
 enum HealthStatus { healthy, unreachable, timeout, invalidResponse }
 
-/// Asks our backend (auth_server) whether it is running, using GET /health.
+/// Asks our backend (auth_server) whether it is running, using GET /api/health (#54).
 class HealthApi {
   HealthApi({
     required this.baseUrl,
@@ -28,7 +28,7 @@ class HealthApi {
     final http.Response response;
     try {
       response =
-          await _client.get(baseUrl.resolve('/health')).timeout(timeout);
+          await _client.get(baseUrl.resolve('/api/health')).timeout(timeout);
     } on TimeoutException {
       return HealthStatus.timeout;
     } on http.ClientException {
@@ -41,7 +41,7 @@ class HealthApi {
 
     try {
       final data = jsonDecode(response.body);
-      if (data is Map && data['status'] == 'healthy') {
+      if (data is Map && data['status'] == 'ok') {
         return HealthStatus.healthy;
       }
       return HealthStatus.invalidResponse;
