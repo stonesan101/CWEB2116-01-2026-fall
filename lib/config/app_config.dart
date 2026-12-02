@@ -12,7 +12,7 @@ class AppConfig {
   /// `adb reverse tcp:8080 tcp:8080`.
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://localhost:8080',
+    defaultValue: 'http://localhost:8080',
   );
 
   /// TCGdex, the free public Pokémon card database (no key needed).
@@ -30,8 +30,12 @@ class AppConfig {
   // TODO: Make release builds refuse an http:// address
   //       ("HTTPS required for production"). Hint: look up kReleaseMode.
 
-  // TODO: Move the PokéAPI address here too. random_pokemon_api.dart
-  //       (line 105) builds it with Uri.https('pokeapi.co', ...), so a
-  //       search for "http" misses it. Add the same key to every file
-  //       in config/.
+  /// PokéAPI, a free public Pokémon database (no key needed).
+  /// RandomPokemonApi asks it for a random Pokémon's data.
+  /// Must end with "/" because each request adds `pokemon/<id>` to it.
+  static const String pokeApiBaseUrl = String.fromEnvironment
+  (
+    'POKE_API_BASE_URL',
+    defaultValue: 'https://pokeapi.co/api/v2/',
+  );
 }
