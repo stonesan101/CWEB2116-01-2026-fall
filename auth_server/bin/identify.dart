@@ -59,6 +59,15 @@ class ClassifierUnavailable implements Exception {
 typedef ImageClassifier = Future<Classification> Function(
     Uint8List bytes, String contentType);
 
+/// Stores a signed-in user's scan and returns its id (Story #55). [email]
+/// comes from the verified token.
+typedef SaveScan = Future<int> Function({
+  required String email,
+  required Uint8List image,
+  required String contentType,
+  required Classification result,
+});
+
 /// Fallback when no classifier is passed (tests). server.dart passes
 /// [cardMatcherClassifier] from card_matcher.dart instead (Story #53).
 Future<Classification> unclassified(Uint8List bytes, String contentType) async =>
@@ -100,16 +109,20 @@ class GuestRateLimiter {
 /// A token is optional so guests can scan (Story #48), but a token that is
 /// sent must be valid. Guest requests are limited by [guestLimiter].
 ///
-/// The image is only held in memory and the client's filename is never used,
-/// so nothing the client sends can choose a path on the server.
+/// The client's filename is never used, so nothing the client sends can choose
+/// a path on the server. With [saveScan] a signed-in user's scan is stored
+/// after it is identified; if that fails the card is still returned, with a
+/// null `scanId` (Story #55). Guest scans are only held in memory.
 Future<Response> handleIdentify(
   Request request,
   SecretKey jwtSecret, {
   int maxImageBytes = defaultMaxImageBytes,
   ImageClassifier classify = unclassified,
+  SaveScan? saveScan,
   GuestRateLimiter? guestLimiter,
 }) async {
   final authHeader = request.headers['authorization'];
+  String? email; // stays null for a guest
   if (authHeader == null) {
     if (guestLimiter != null && !guestLimiter.allow(_clientKey(request))) {
       return _error(429, 'RATE_LIMITED',
@@ -120,7 +133,9 @@ Future<Response> handleIdentify(
       return _error(401, 'AUTH_INVALID', 'The bearer token is invalid or expired.');
     }
     try {
-      JWT.verify(authHeader.substring(7), jwtSecret);
+      final payload = JWT.verify(authHeader.substring(7), jwtSecret).payload;
+      final claim = payload is Map ? payload['email'] : null;
+      if (claim is String) email = claim;
     } on JWTException {
       return _error(401, 'AUTH_INVALID', 'The bearer token is invalid or expired.');
     }
@@ -188,10 +203,22 @@ Future<Response> handleIdentify(
     stderr.writeln('identify: classifier failed: $e');
     return _unavailable();
   }
+
+  int? scanId;
+  if (saveScan != null && email != null) {
+    try {
+      scanId = await saveScan(
+          email: email, image: image, contentType: detectedType, result: result);
+    } catch (e) {
+      // The user still gets their card; the details are for the log only.
+      stderr.writeln('identify: scan not saved: $e');
+    }
+  }
   return _json(200, {
     'success': true,
     'data': {
       'id': _newId(),
+      'scanId': scanId,
       'contentType': detectedType,
       'sizeBytes': image.length,
       'result': result.toJson(),

@@ -11,6 +11,7 @@ import 'card_matcher.dart';
 import 'db_config.dart';
 import 'identify.dart';
 import 'mysql_user_store.dart';
+import 'scan_store.dart';
 import 'store_errors.dart';
 
 late final SecretKey _jwtSecret;
@@ -20,6 +21,9 @@ late final ImageClassifier _classifyCard;
 
 /// MySQL when DB_HOST is set (Story #12), otherwise in memory.
 late final UserStore _userStore;
+
+/// Stores scans when DB_HOST is set (Story #55), otherwise null.
+late final SaveScan? _saveScan;
 
 /// Guests can scan without logging in, at most 10 times a minute (Story #48).
 final _guestLimiter = GuestRateLimiter();
@@ -35,7 +39,9 @@ final _router = Router()
   ..patch('/api/account', _updateAccountHandler)
   ..delete('/api/account', _deleteAccountHandler)
   ..post('/api/identify', (Request req) => handleIdentify(req, _jwtSecret,
-      classify: _classifyCard, guestLimiter: _guestLimiter));
+      classify: _classifyCard,
+      saveScan: _saveScan,
+      guestLimiter: _guestLimiter));
 
 Response _rootHandler(Request req) {
   return Response.ok(jsonEncode({'message': 'Hello, World!'})); // Boot up placeholder text
@@ -297,8 +303,16 @@ void main(List<String> args) async {
   }
   if (db == null) {
     _userStore = InMemoryUserStore(admins: adminEmails);
+    _saveScan = null;
     stderr.writeln('Users: in memory (set DB_HOST to use MySQL)');
   } else {
+    final UploadDir uploads;
+    try {
+      uploads = UploadDir.open(env['UPLOAD_DIR']);
+    } on FormatException catch (e) {
+      stderr.writeln('Scans cannot be saved: ${e.message}');
+      exit(1);
+    }
     final store = MySqlUserStore(db);
     try {
       await store.ping();
@@ -307,6 +321,7 @@ void main(List<String> args) async {
       exit(1);
     }
     _userStore = store;
+    _saveScan = ScanSaver(uploads, MySqlScanStore(db)).save;
     stderr.writeln('Users: MySQL $db');
   }
 

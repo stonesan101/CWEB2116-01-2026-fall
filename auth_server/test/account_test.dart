@@ -16,10 +16,14 @@ import '../bin/mysql_user_store.dart';
 final _env = Platform.environment;
 const _password = 'Test1234!';
 
+/// The server needs one when DB_HOST is set (Story #55); nothing is saved here.
+final _uploads = Directory.systemTemp.createTempSync('poki-acct-');
+
 /// Starts bin/server.dart on [port] and waits until it is listening.
 Future<Process> _startServer(int port, Map<String, String> env) async {
   final p = await Process.start('dart', ['run', 'bin/server.dart'],
-      environment: {'PORT': '$port', ...env}, workingDirectory: 'auth_server');
+      environment: {'PORT': '$port', 'UPLOAD_DIR': _uploads.path, ...env},
+      workingDirectory: 'auth_server');
   await p.stdout.first;
   return p;
 }
@@ -222,6 +226,8 @@ void _accountTests(String name, int port, Map<String, String> Function() env,
 }
 
 void main() {
+  tearDownAll(() => _uploads.deleteSync(recursive: true));
+
   _accountTests('in memory', 8091, () => {'DB_HOST': ''});
 
   final testDb = (_env['TEST_DB_HOST'] ?? '').isEmpty
@@ -300,6 +306,7 @@ void main() {
             'DB_PORT': '1', // nothing listens here
             'DB_USER': 'app_api',
             'DB_PASSWORD': 'secret-that-must-not-leak',
+            'UPLOAD_DIR': _uploads.path,
           },
           workingDirectory: 'auth_server');
       final out = p.stdout.transform(utf8.decoder).join();
