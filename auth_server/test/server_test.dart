@@ -24,7 +24,9 @@ void main() {
     p = await Process.start(
       'dart',
       ['run', 'bin/server.dart'],
-      environment: {'PORT': port},
+      // An empty DB_HOST keeps this server's users in memory even when an
+      // auth_server/.env points at MySQL (Story #12).
+      environment: {'PORT': port, 'DB_HOST': ''},
       // dart test is normally invoked from the project root
       // (dart test auth_server/test/server_test.dart), so 'bin/server.dart'
       // must be resolved relative to auth_server/, not the current working

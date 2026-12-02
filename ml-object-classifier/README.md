@@ -30,6 +30,16 @@ Outputs in `<MODEL_ARTIFACT_DIR>/<version>/` are `backbone.pt`, `backbone.onnx`,
 `matcher.json` (image size, threshold, normalisation). Results go to `<RESULTS_DIR>/<version>/training_results.json`.
 The script refuses to overwrite an existing version unless `--overwrite` is passed.
 
+**Training on the GPU (optional, #74).** `device: auto` uses an NVIDIA GPU when PyTorch can, otherwise the CPU. The
+normal install is CPU-only and needs no change. For the CUDA build (about 3 GB, needs a recent NVIDIA driver), run
+`.\setup.ps1 -Gpu`, but not while a training run is using the environment. `--device cpu` or `--device cuda` overrides
+the config for one run. Models trained on either load on both.
+
+**Interrupted runs (#74).** Progress is saved after every fine-tune pass in `<MODEL_ARTIFACT_DIR>/checkpoints/<version>/`
+and removed when the model is saved. After a flat battery or a crash, run the same command again and it continues after
+the last finished pass. On the CPU the result is exactly that of an uninterrupted run. If the settings or training images
+have changed since, it stops and says which; put them back, or pass `--fresh` to start over.
+
 **When the real phone photos arrive:** put them in `data/card-ref/photos/` and run `src\check_photos.py` (#17). Then
 bump `model_version` and re-run `train_matcher.py`. It picks up `val.csv` / `test.csv` automatically, and the results
 switch from `"eval_source": "synthetic"` to `"real_photos"`.

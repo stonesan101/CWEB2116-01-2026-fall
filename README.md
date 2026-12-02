@@ -26,7 +26,8 @@ It prints `Card matcher card-matcher-v0.3.0 listening on http://127.0.0.1:8765`.
 `MATCHER_HOST` and `MATCHER_PORT` change where it listens.
 
 **2. auth_server** (Dart). `CARD_MATCHER_URL` is where the service listens (default `http://127.0.0.1:8765`).
-Accounts are kept in memory, so a restart wipes them; register again after each restart.
+Accounts are kept in memory (a restart wipes them) unless MySQL is set up: see
+[Connecting the API](docs/database.md#connecting-the-api-story-12) (Story #12).
 
 ```powershell
 $env:CARD_MATCHER_URL = "http://127.0.0.1:8765"

@@ -13,6 +13,7 @@ data/
 models/
 results/
 *.pt
+*.pt.tmp
 *.pth
 *.onnx
 

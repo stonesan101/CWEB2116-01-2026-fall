@@ -21,6 +21,46 @@ It has to be in that order because MySQL doesn't let you create these table gran
 
 `../database/setup/create-db-and-users.sql` prints a random password for each account, I suggest during the setup process, that they execute each line, write down the password for each account (The password is only shown once).
 
+## Connecting the API (Story #12)
+
+`auth_server` keeps accounts in the `users` table when `DB_HOST` is set. Without it, accounts stay in memory (a restart wipes them), so the server and its tests still run without MySQL.
+
+1. Set up the database as above and copy the **app_api** password.
+2. Copy `../database/for-the-server/.env example file` to `auth_server/.env` (git-ignored) and fill in the password. Environment variables with the same names override the file.
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| DB_HOST | (none) | Turns MySQL on. Empty means in memory. |
+| DB_PORT | 3306 | |
+| DB_NAME | app_db | |
+| DB_USER | (required) | Use **app_api**, never root. |
+| DB_PASSWORD | (required) | Never printed or logged. |
+| DB_SECURE | true | TLS to MySQL. MySQL 8 needs it (or RSA) for its default login method. |
+
+3. Start the server: `dart run auth_server/bin/server.dart`. It prints `Users: MySQL app_api@host:port/app_db`, or stops with `Could not connect to MySQL` and exit code 1 when it can't connect. The password is never in the message.
+
+What the API does with the `users` table:
+
+| Action | Route | SQL (always `?` placeholders) |
+| --- | --- | --- |
+| Insert | `POST /register` | `INSERT INTO users (email, password_hash, display_name)`. Only the bcrypt hash is stored. Email at most 255 and name at most 100 characters, otherwise 400. A duplicate email is 409. |
+| Read | `POST /login`, `GET /admin` | `SELECT password_hash / display_name / role`. Admin comes from the `role` column. (`ADMIN_EMAILS` is only used by the in-memory store.) |
+| Update | `PATCH /api/account` `{"name"}` | `UPDATE users SET display_name`. Needs a valid token. 1 to 100 characters. |
+| Delete | `DELETE /api/account` `{"password"}` | `DELETE FROM users`. Needs a valid token and the password again. Their scans and feedback go with it (`ON DELETE CASCADE`). |
+
+Emails are stored trimmed and in lowercase. Each request opens a short-lived connection with a 5 second limit, so a database restart is picked up without restarting the server. If MySQL is down, requests get `503 {"error":"Service unavailable"}` and only the server log has the details.
+
+### Testing against a database
+
+The MySQL tests in `auth_server/test/mysql_user_store_test.dart` and `account_test.dart` run only when these are set, and are skipped otherwise. Use a throwaway database (for example a Docker `mysql:8.4` container set up with the three scripts above), never one with real data.
+
+```powershell
+$env:TEST_DB_HOST = "127.0.0.1"; $env:TEST_DB_PORT = "3307"; $env:TEST_DB_NAME = "app_db"
+$env:TEST_DB_USER = "app_api"; $env:TEST_DB_PASSWORD = "<app_api password>"
+$env:TEST_DB_ADMIN_EMAIL = "<a user you set to role admin as root>"   # optional
+dart test auth_server/test
+```
+
 ## Security
 
 ### Credentials in .env
