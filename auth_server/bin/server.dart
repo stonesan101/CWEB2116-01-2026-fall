@@ -50,7 +50,7 @@ Future<Response> _registerHandler(Request req) async {
   }
 
   final email = data['email'] as String?;
-  final name = data['name'] as String?;
+  final name = (data['name'] as String?)?.trim();
   final password = data['password'] as String?;
 
   if (password == null || password.isEmpty || email == null || email.isEmpty || name == null || name.isEmpty)
@@ -59,7 +59,7 @@ Future<Response> _registerHandler(Request req) async {
   }
 
   // Same limits as the users table, so the database never rejects them.
-  if (email.trim().length > 255 || name.trim().length > 100)
+  if (email.trim().length > 255 || name.length > 100)
   {
     return Response.badRequest(body: jsonEncode({'error': 'Email or name is too long'}));
   }
@@ -239,7 +239,7 @@ Response _echoHandler(Request request) {
 Middleware _corsHeaders() {
   const headers = {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Origin, Content-Type, Authorization',
   };
 

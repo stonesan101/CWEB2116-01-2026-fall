@@ -3,6 +3,7 @@
 // The "in memory" group always runs. The "MySQL" group runs the same checks
 // against a throwaway test database when TEST_DB_HOST and the other TEST_DB_
 // settings are set (see mysql_user_store_test.dart), and is skipped otherwise.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -21,6 +22,43 @@ Future<Process> _startServer(int port, Map<String, String> env) async {
       environment: {'PORT': '$port', ...env}, workingDirectory: 'auth_server');
   await p.stdout.first;
   return p;
+}
+
+/// Relays TCP to MySQL so a test can stop and restart "the database" without
+/// touching the real one.
+class _DbRelay {
+  _DbRelay(this._target);
+
+  final DbConfig _target;
+  final _open = <Socket>{};
+  ServerSocket? _listener;
+  int port = 0;
+
+  Future<void> start() async {
+    final listener = await ServerSocket.bind(InternetAddress.loopbackIPv4, port);
+    _listener = listener;
+    port = listener.port;
+    listener.listen((client) async {
+      _open.add(client);
+      try {
+        final db = await Socket.connect(_target.host, _target.port);
+        _open.add(db);
+        unawaited(client.cast<List<int>>().pipe(db).catchError((_) => null));
+        unawaited(db.cast<List<int>>().pipe(client).catchError((_) => null));
+      } on SocketException {
+        client.destroy();
+      }
+    });
+  }
+
+  Future<void> stop() async {
+    await _listener?.close();
+    _listener = null;
+    for (final socket in _open) {
+      socket.destroy();
+    }
+    _open.clear();
+  }
 }
 
 void _accountTests(String name, int port, Map<String, String> Function() env,
@@ -105,6 +143,29 @@ void _accountTests(String name, int port, Map<String, String> Function() env,
       expect(longEmail.statusCode, 400);
     });
 
+    test('register trims the name before checking and saving it', () async {
+      final padded = '  ${'x' * 100}  ';
+      final (email, _) = await signUp(padded);
+      final login = await send('POST', '/login',
+          body: {'email': email, 'password': _password});
+      expect(jsonDecode(login.body)['name'], 'x' * 100);
+
+      final blankEmail = 'blank-$run@test.local';
+      created.add(blankEmail); // removed again if it was wrongly accepted
+      final blank = await send('POST', '/register',
+          body: {'name': '   ', 'email': blankEmail, 'password': _password});
+      expect(blank.statusCode, 400);
+    });
+
+    test('a web client may use every account method (CORS)', () async {
+      final preflight = await send('OPTIONS', '/api/account');
+      expect(preflight.statusCode, 200);
+      final allowed = preflight.headers['access-control-allow-methods']!
+          .split(',')
+          .map((m) => m.trim());
+      expect(allowed, containsAll(['GET', 'POST', 'PATCH', 'DELETE']));
+    });
+
     test('PATCH /api/account updates the display name', () async {
       final (email, token) = await signUp('Gary');
       final update = await send('PATCH', '/api/account',
@@ -187,6 +248,47 @@ void main() {
         ? 'Set TEST_DB_HOST and the other TEST_DB_ settings to run'
         : null,
   );
+
+  test('MySQL stopping mid-run is a 503, and login works once it is back',
+      () async {
+    final relay = _DbRelay(testDb!);
+    await relay.start();
+    addTearDown(relay.stop);
+    final server = await _startServer(8095, {
+      'DB_HOST': '127.0.0.1',
+      'DB_PORT': '${relay.port}',
+      'DB_NAME': testDb.database,
+      'DB_USER': testDb.user,
+      'DB_PASSWORD': testDb.password,
+    });
+    addTearDown(server.kill);
+    final email = 'stop-${DateTime.now().microsecondsSinceEpoch}@test.local';
+    addTearDown(() => MySqlUserStore(testDb).delete(email));
+
+    Future<http.Response> post(String path) =>
+        http.post(Uri.parse('http://localhost:8095$path'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode(
+                {'name': 'Ash', 'email': email, 'password': _password}));
+
+    expect((await post('/register')).statusCode, 200);
+    expect((await post('/login')).statusCode, 200);
+
+    await relay.stop();
+    final down = await post('/login');
+    expect(down.statusCode, 503);
+    for (final secret in ['127.0.0.1', testDb.user, testDb.password]) {
+      expect(down.body, isNot(contains(secret)));
+    }
+
+    await relay.start();
+    expect((await post('/login')).statusCode, 200,
+        reason: 'the same server process recovers');
+  },
+      skip: testDb == null
+          ? 'Set TEST_DB_HOST and the other TEST_DB_ settings to run'
+          : null,
+      timeout: const Timeout(Duration(seconds: 60)));
 
   group('startup', () {
     test('an unreachable database stops the server with a clear message',
