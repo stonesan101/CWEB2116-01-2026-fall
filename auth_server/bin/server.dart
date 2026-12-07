@@ -343,6 +343,8 @@ void main(List<String> args) async {
   _health = HealthService(
     database: databaseCheck,
     cardMatcher: matcherConfigured ? cardMatcherHealthCheck(matcherUrl) : null,
+    // e.g. "Health: degraded: card scanning unavailable (card matcher down)"
+    log: stderr.writeln,
   );
 
   final server = await serve(handler, ip, port);

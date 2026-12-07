@@ -263,5 +263,71 @@ void main() {
         expect(calls, 2);
       });
     });
+
+    group('server log', () {
+      late List<String> logged;
+      late DateTime now;
+      late DependencyCheck matcher;
+      late HealthService service;
+
+      setUp(() {
+        logged = [];
+        now = DateTime(2026, 1, 1, 12);
+        matcher = up;
+        service = HealthService(
+          database: up,
+          cardMatcher: () => matcher(),
+          now: () => now,
+          log: logged.add,
+        );
+      });
+
+      /// Asks again after the cache has expired, so the checks really run.
+      Future<void> askLater() async {
+        now = now.add(const Duration(seconds: 11));
+        await getHealth(service);
+      }
+
+      test('H18 says scanning is unavailable when the card matcher goes down',
+          () async {
+        matcher = down;
+        await getHealth(service);
+
+        expect(logged, hasLength(1));
+        expect(logged.single, contains('degraded'));
+        expect(logged.single, contains('card scanning unavailable'));
+      });
+
+      test('H19 says accounts are unavailable when the database goes down',
+          () async {
+        final dbDown = HealthService(database: down, log: logged.add);
+        await getHealth(dbDown);
+
+        expect(logged.single, contains('accounts and saved scans unavailable'));
+      });
+
+      test('H20 logs only when the status changes, then logs the recovery',
+          () async {
+        await getHealth(service); // ok: nothing to report
+        matcher = down;
+        await askLater(); // ok -> degraded
+        await askLater(); // still degraded: no new line
+        matcher = up;
+        await askLater(); // degraded -> ok
+
+        expect(logged, hasLength(2));
+        expect(logged.first, contains('card scanning unavailable'));
+        expect(logged.last, contains('recovered'));
+      });
+
+      test('H21 the log line leaks no error details either', () async {
+        final leakyDb = HealthService(database: leaky, log: logged.add);
+        await getHealth(leakyDb);
+
+        for (final secret in ['db.internal', '3306', 'app_api', 'hunter2']) {
+          expect(logged.single, isNot(contains(secret)));
+        }
+      });
+    });
   });
 }

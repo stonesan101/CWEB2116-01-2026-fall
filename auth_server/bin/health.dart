@@ -38,6 +38,10 @@ typedef DependencyCheck = Future<DependencyResult> Function();
 /// dependency can't hold the request up. Results are kept for [cacheFor] so
 /// the endpoint can't be used to hammer the database. The response never
 /// includes error text, hosts, ports or usernames: only the words above.
+///
+/// When the status changes, [log] gets one line for the server operator saying
+/// which feature is unavailable (e.g. "card scanning unavailable") or that
+/// everything recovered. Users still just see the response above.
 class HealthService {
   HealthService({
     this.database,
@@ -46,6 +50,7 @@ class HealthService {
     this.checkTimeout = const Duration(seconds: 2),
     this.cacheFor = const Duration(seconds: 10),
     DateTime Function()? now,
+    this.log,
   }) : _now = now ?? DateTime.now;
 
   /// Null when DB_HOST isn't set.
@@ -58,6 +63,12 @@ class HealthService {
   final Duration checkTimeout;
   final Duration cacheFor;
   final DateTime Function() _now;
+
+  /// Where status changes are reported, e.g. the server's stderr. Optional.
+  final void Function(String message)? log;
+
+  /// The status last reported to [log], so it only logs changes.
+  String? _lastStatus;
 
   /// The last answer and when it was worked out. Holding the Future (not
   /// just the result) means requests that arrive while the checks are still
@@ -87,6 +98,7 @@ class HealthService {
     final matcher = results[1];
 
     final degraded = results.any((r) => r.state == CheckState.down);
+    _report(degraded, database: db, cardMatcher: matcher);
     final body = jsonEncode({
       'status': degraded ? 'degraded' : 'ok',
       'version': version,
@@ -100,6 +112,31 @@ class HealthService {
       },
     });
     return (code: degraded ? 503 : 200, body: body);
+  }
+
+  /// Tells [log] when the status changes. Names the feature that's affected,
+  /// never the error itself.
+  void _report(
+    bool degraded, {
+    required DependencyResult database,
+    required DependencyResult cardMatcher,
+  }) {
+    final status = degraded ? 'degraded' : 'ok';
+    final previous = _lastStatus;
+    _lastStatus = status;
+    if (log == null || status == previous) return;
+
+    if (degraded) {
+      final unavailable = [
+        if (database.state == CheckState.down)
+          'accounts and saved scans unavailable (database down)',
+        if (cardMatcher.state == CheckState.down)
+          'card scanning unavailable (card matcher down)',
+      ];
+      log!('Health: degraded: ${unavailable.join('; ')}');
+    } else if (previous != null) {
+      log!('Health: recovered: every configured dependency is up');
+    }
   }
 
   /// Runs one check. Not configured, failing or too slow never throws: it
