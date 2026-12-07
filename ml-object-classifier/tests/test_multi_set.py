@@ -163,7 +163,7 @@ def test_cached_build_works_offline_with_the_same_manifest(run_build, tmp_path):
 
 def test_training_config_versions_bumped():
     cfg = config("training.yaml")["card_matcher"]
-    assert cfg["model_version"] == "card-matcher-v0.7.0"
+    assert cfg["model_version"] == "card-matcher-v0.8.0"
     assert cfg["dataset_version"] == "tcgdex-ref-v3"
 
 
