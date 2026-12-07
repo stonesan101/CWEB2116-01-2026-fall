@@ -235,6 +235,31 @@ the stress set, synthetic like the training copies, v0.7.1 gets all 330 special-
 agreed with E (no regression, no extra wrong cards), **v0.4.1 stays the demo model**. No real photo of a special card
 exists, so the stress numbers say little about real special cards.
 
+## White Flare and cards never trained on (Story #84)
+`config/dataset.yaml` adds White Flare (`sv10.5w`, 173 cards; dataset `tcgdex-ref-v3`, 568 cards). Every card is in the
+index, but `trained_subset` picks which cards of one set the backbone is fine-tuned on: a seeded share (`fraction`, 0 to 1),
+spread across rarities, never one listed in `keep_out` (e.g. cards photographed for testing). The picked and never-trained
+cards are saved in `matcher.json`, and the results give `*_by_training` (trained / never_trained) next to `*_by_set`.
+`config/sweep84.yaml` (on aidev) trains three times on v0.4.0's recipe (20 copies per card, 8 epochs, ResNet-18), with 0,
+35 (20%) and all 173 White Flare cards, scored like v0.4.1 (cropping when matching, cut-off 0.863). The images of the
+old cards are byte-identical to `data/card-ref`.
+
+### Results (2026-12-07): cards never trained on are recognised just as well
+| Run | WF cards trained | Min | WF never trained, right / accepted | WF trained, right / accepted | 151 + MEG stress, accepted | Wrong card accepted (stress) | Own card removed (WF / other) | Real photos (151 + MEG), accepted |
+|---|---|---|---|---|---|---|---|---|
+| wf-0 | 0 | 2.7 | 865 / 864 of 865 | – | 1972/1975 | 0 | 59 / 33 | 94/97 |
+| wf-20 | 35 | 2.8 | 690 / 688 of 690 | 175 / 175 of 175 | 1971/1975 | 2 (151 cards 083, 116) | 37 / 45 | 91/97 |
+| wf-100 | 173 | 3.6 | – | 865 / 863 of 865 | 1972/1975 | 0 | 0 / 2 | 92/97 |
+
+- **The matcher recognises White Flare cards it never trained on.** With no White Flare training at all, every one of the
+  865 stress images matched its own card and 864 were accepted, the same as training on all 173 (863).
+- **What training buys is a safety margin.** "Own card removed" counts the images that would be accepted as another card
+  if their own card were missing (e.g. a card from a set we don't have). Untrained White Flare cards have 59 of those,
+  trained ones none. Training on 35 cards halves it, and was the only run that accepted a wrong card (2 of 2,840).
+- **Known limitations.** No real White Flare photos yet: these are synthetic stress copies, which have flattered every
+  model so far. The real photos are only of 151 and Mega Evolution (97 val), and differences of 1 to 3 are noise.
+  No model is promoted; v0.4.1 stays the demo model.
+
 ## Networks, fingerprint size and epochs (Story #79)
 `embed_dim` adds a projection layer after the backbone (a smaller fingerprint); `architecture` can be resnet18, resnet34 or
 resnet50. `config/sweep79.yaml` ran one change at a time with `sweep_matcher.py`, on aidev.
