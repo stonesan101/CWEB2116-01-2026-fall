@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-
+import 'services/health_api.dart';
 import 'app_routes.dart';
 import 'models/app_preferences.dart';
 import 'models/user_session.dart';
@@ -16,6 +16,7 @@ import 'screens/auth/register_screen.dart';
 import 'services/card_details_api.dart';
 import 'services/identify_api.dart';
 import 'services/random_pokemon_api.dart';
+import 'config/app_config.dart';
 
 class ObjectScannerApp extends StatelessWidget {
   ObjectScannerApp({
@@ -25,13 +26,18 @@ class ObjectScannerApp extends StatelessWidget {
     AppPreferences? preferences,
     ScanHistoryRepository? historyRepository,
     CardDetailsLoader? cardDetailsLoader,
+    HealthChecker? healthChecker,
   }) : this._(key, HttpAuthService(baseUrl: baseUrl), baseUrl, session,
             preferences ?? AppPreferences(), historyRepository,
-            cardDetailsLoader);
+            cardDetailsLoader, healthChecker);
 
   ObjectScannerApp._(Key? key, this._auth, String baseUrl, this.session,
-      this._preferences, this._historyOverride, CardDetailsLoader? cardDetails)
-      : _cardDetails = cardDetails ?? CardDetailsApi().fetch,
+      this._preferences, this._historyOverride, CardDetailsLoader? cardDetails,
+      HealthChecker? healthChecker) // NEW
+      : _cardDetails = cardDetails ??
+            CardDetailsApi(baseUrl: Uri.parse(AppConfig.tcgDexBaseUrl)).fetch,
+        _healthChecker = healthChecker ?? // NEW
+            HealthApi(baseUrl: Uri.parse(baseUrl)).check, // NEW
         _identifyApi = IdentifyApi(
           baseUrl: Uri.parse(baseUrl),
           tokenProvider: _auth.getToken,
@@ -40,6 +46,7 @@ class ObjectScannerApp extends StatelessWidget {
 
   final AuthService _auth;
   final IdentifyApi _identifyApi;
+  final HealthChecker _healthChecker;
 
   /// Looks up the matched card on TCGdex for the Result screen (Story #53).
   final CardDetailsLoader _cardDetails;
@@ -66,6 +73,7 @@ class ObjectScannerApp extends StatelessWidget {
         session: session,
         preferences: _preferences,
         historyRepository: _history,
+        healthChecker: _healthChecker,
       ),
       routes: {
         AppRoutes.login: (context) {
@@ -114,6 +122,7 @@ class ObjectScannerApp extends StatelessWidget {
               session: session,
               preferences: _preferences,
               historyRepository: _history,
+              healthChecker: _healthChecker,
             ),
         AppRoutes.scan: (_) => ScanScreen(
               identifyApi: _identifyApi,

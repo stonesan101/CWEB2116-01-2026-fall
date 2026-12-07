@@ -5,6 +5,7 @@ Pokémon Card Scanner App
 
 - [Camera upload to the identify API](docs/camera-upload.md): how to run and test Story #15
 - [Stories6_14_How_To_Run_And_Test.docx](https://github.com/user-attachments/files/33781144/Stories6_14_How_To_Run_And_Test.docx): how to run and test login registration UI and JWT tokens
+- [App configuration and health check](docs/app-config.md): server addresses, config files and the backend health check (Story #10)
 
 ## Card recognition demo
 
@@ -41,7 +42,7 @@ user to try again.
 
 ```powershell
 adb reverse tcp:8080 tcp:8080
-flutter run
+flutter run --dart-define-from-file=config/dev.json
 ```
 
 Tap Start Scanning (no login needed), frame a card and tap Find Card. The Result screen shows the card's picture, name, set,

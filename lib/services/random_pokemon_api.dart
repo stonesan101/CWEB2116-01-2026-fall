@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:http/http.dart' as http;
+import '../config/app_config.dart';
 
 /// Loads the Pokémon shown on the capture screens, or null when it can't.
 typedef WildPokemonLoader = Future<WildPokemon?> Function();
@@ -102,8 +103,8 @@ class RandomPokemonApi {
     final id = _random.nextInt(maxId) + 1;
     try {
       final response = await _client
-          .get(Uri.https('pokeapi.co', '/api/v2/pokemon/$id'))
-          .timeout(timeout);
+          .get(Uri.parse(AppConfig.pokeApiBaseUrl)
+          .resolve('pokemon/$id')).timeout(timeout);
       if (response.statusCode != 200) return null;
       return WildPokemon.fromJson(jsonDecode(response.body));
     } catch (_) {
