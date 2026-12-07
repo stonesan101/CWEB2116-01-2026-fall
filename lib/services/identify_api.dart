@@ -13,6 +13,7 @@ class IdentifyResult {
     required this.id,
     required this.label,
     required this.confidence,
+    this.scanId,
     this.cardId,
     this.known = false,
     this.modelVersion,
@@ -21,6 +22,9 @@ class IdentifyResult {
   final String id;
   final String label;
   final double confidence;
+
+  /// The saved scan, or null when the server didn't save it (Story #55).
+  final int? scanId;
 
   /// TCGdex id of the best match (Story #53).
   final String? cardId;
@@ -36,6 +40,7 @@ class IdentifyResult {
     if (data is! Map<String, dynamic> ||
         result is! Map<String, dynamic> ||
         data['id'] is! String ||
+        (data['scanId'] != null && data['scanId'] is! int) ||
         result['label'] is! String ||
         result['confidence'] is! num ||
         (result['cardId'] != null && result['cardId'] is! String) ||
@@ -45,6 +50,7 @@ class IdentifyResult {
     }
     return IdentifyResult(
       id: data['id'] as String,
+      scanId: data['scanId'] as int?,
       label: result['label'] as String,
       confidence: (result['confidence'] as num).toDouble(),
       cardId: result['cardId'] as String?,

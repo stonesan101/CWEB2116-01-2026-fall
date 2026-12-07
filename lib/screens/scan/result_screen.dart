@@ -17,6 +17,7 @@ class ResultScreenArgs {
     this.imageBytes,
     this.result = ScanResult.placeholder,
     this.canSave = false,
+    this.saved = false,
   });
 
   /// The photo the user just captured; kept in memory only.
@@ -26,6 +27,9 @@ class ResultScreenArgs {
   /// True for a new scan, which can be saved to History. False when the
   /// result was opened from History, where it is already saved.
   final bool canSave;
+
+  /// True when the server already saved the new scan (Story #56).
+  final bool saved;
 }
 
 /// The user's answer to "Was this result correct?".
@@ -50,6 +54,7 @@ class ResultScreen extends StatefulWidget {
     this.imageBytes,
     this.loadCardDetails,
     this.historyRepository,
+    this.saved = false,
   });
 
   final AuthService authService;
@@ -62,6 +67,9 @@ class ResultScreen extends StatefulWidget {
   /// Where Save to History stores the scan; the button is hidden when null.
   final ScanHistoryRepository? historyRepository;
 
+  /// Whether the scan is already in History.
+  final bool saved;
+
   @override
   State<ResultScreen> createState() => _ResultScreenState();
 }
@@ -73,7 +81,7 @@ class _ResultScreenState extends State<ResultScreen> {
   Future<CardDetails?>? _details;
 
   ResultFeedback? _feedback;
-  _SaveState _save = _SaveState.idle;
+  late _SaveState _save = widget.saved ? _SaveState.saved : _SaveState.idle;
 
   @override
   void initState() {

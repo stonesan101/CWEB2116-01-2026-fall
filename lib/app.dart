@@ -3,6 +3,7 @@ import 'services/health_api.dart';
 import 'app_routes.dart';
 import 'models/app_preferences.dart';
 import 'models/user_session.dart';
+import 'services/api_scan_history_repository.dart';
 import 'services/scan_history_repository.dart';
 import 'theme/app_theme.dart';
 import 'screens/auth/auth_service.dart';
@@ -49,6 +50,7 @@ class ObjectScannerApp extends StatelessWidget {
       : _cardDetails = cardDetails ??
             CardDetailsApi(baseUrl: Uri.parse(AppConfig.tcgDexBaseUrl)).fetch,
         _healthChecker = healthChecker ?? _loggedHealthCheck(baseUrl),
+        _baseUrl = Uri.parse(baseUrl),
         _identifyApi = IdentifyApi(
           baseUrl: Uri.parse(baseUrl),
           tokenProvider: _auth.getToken,
@@ -56,6 +58,7 @@ class ObjectScannerApp extends StatelessWidget {
         super(key: key);
 
   final AuthService _auth;
+  final Uri _baseUrl;
   final IdentifyApi _identifyApi;
   final HealthChecker _healthChecker;
 
@@ -66,10 +69,15 @@ class ObjectScannerApp extends StatelessWidget {
   /// Saved preferences loaded in main(); in-memory defaults when not given.
   final AppPreferences _preferences;
 
-  /// Past scans; mock data until the history API exists.
+  /// The user's past scans on the server (Story #56).
   final ScanHistoryRepository? _historyOverride;
   late final ScanHistoryRepository _history =
-      _historyOverride ?? MockScanHistoryRepository(authService: _auth);
+      _historyOverride ??
+      ApiScanHistoryRepository(
+        baseUrl: _baseUrl,
+        tokenProvider: _auth.getToken,
+        identifyApi: _identifyApi,
+      );
   final UserSession session;
 
   @override
@@ -150,6 +158,7 @@ class ObjectScannerApp extends StatelessWidget {
             result: resultArgs.result,
             loadCardDetails: _cardDetails,
             historyRepository: resultArgs.canSave ? _history : null,
+            saved: resultArgs.saved,
           );
         },
       },

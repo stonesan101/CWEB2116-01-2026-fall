@@ -69,13 +69,20 @@ class FakeHistoryRepository implements ScanHistoryRepository {
   bool cleared = false;
 
   @override
-  Future<List<ScanHistoryEntry>> fetchHistory() async {
+  Future<ScanHistoryPage> fetchHistory({String? before}) async {
     final response = responses[fetchCount.clamp(0, responses.length - 1)];
     fetchCount++;
     if (gate != null) await gate!.future;
-    if (response is List<ScanHistoryEntry>) return List.of(response);
+    if (response is List<ScanHistoryEntry>) {
+      return ScanHistoryPage(
+        List.of(response)..sort((a, b) => b.scannedAt.compareTo(a.scannedAt)),
+      );
+    }
     throw response;
   }
+
+  @override
+  Future<Uint8List?> fetchThumbnail(ScanHistoryEntry e) async => e.thumbnail;
 
   final saved = <ScanResult>[];
 
@@ -469,6 +476,14 @@ void main() {
       expect(image.image, isNot(isA<NetworkImage>()));
     }
     // The photo thumbnail is the bytes the repository fetched.
-    expect(images.any((i) => i.image is MemoryImage), isTrue);
+    expect(
+      images.any(
+        (i) => switch (i.image) {
+          ResizeImage(:final imageProvider) => imageProvider is MemoryImage,
+          _ => false,
+        },
+      ),
+      isTrue,
+    );
   });
 }
