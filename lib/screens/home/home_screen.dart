@@ -86,10 +86,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
-  /// Asks the backend once whether it is reachable. Logs only the result.
+  /// Asks the backend once whether it is reachable. The real check logs the
+  /// result itself (see `_loggedHealthCheck` in app.dart).
   Future<void> _checkHealth() async {
     final status = await widget.healthChecker();
-    debugPrint('Backend health: ${status.name}');
     if (!mounted) return;
     setState(() => _health = status);
   }

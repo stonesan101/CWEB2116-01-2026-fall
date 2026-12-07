@@ -18,6 +18,18 @@ import 'services/identify_api.dart';
 import 'services/random_pokemon_api.dart';
 import 'config/app_config.dart';
 
+/// The real backend health check (#10, #54). Logs only the result, e.g.
+/// "Backend health: healthy", in the `flutter run` terminal. Tests pass a fake
+/// check instead, so they make no network request and print nothing.
+HealthChecker _loggedHealthCheck(String baseUrl) {
+  final api = HealthApi(baseUrl: Uri.parse(baseUrl));
+  return () async {
+    final status = await api.check();
+    debugPrint('Backend health: ${status.name}');
+    return status;
+  };
+}
+
 class ObjectScannerApp extends StatelessWidget {
   ObjectScannerApp({
     Key? key,
@@ -36,8 +48,7 @@ class ObjectScannerApp extends StatelessWidget {
       HealthChecker? healthChecker) // NEW
       : _cardDetails = cardDetails ??
             CardDetailsApi(baseUrl: Uri.parse(AppConfig.tcgDexBaseUrl)).fetch,
-        _healthChecker = healthChecker ?? // NEW
-            HealthApi(baseUrl: Uri.parse(baseUrl)).check, // NEW
+        _healthChecker = healthChecker ?? _loggedHealthCheck(baseUrl),
         _identifyApi = IdentifyApi(
           baseUrl: Uri.parse(baseUrl),
           tokenProvider: _auth.getToken,
