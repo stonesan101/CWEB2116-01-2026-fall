@@ -282,6 +282,6 @@ def test_sweep84_compares_none_a_fifth_and_all_of_white_flare():
     sweep = yaml.safe_load((ROOT / "config" / "sweep84.yaml").read_text(encoding="utf-8"))
     assert sweep["score_crop"] is True and sweep["score_threshold"] == 0.863
     fractions = {name: s["trained_subset"]["fraction"] for name, s in sweep["runs"].items()}
-    assert sorted(fractions.values()) == [0, 0.2, 1]
+    assert set(fractions.values()) == {0, 0.2, 1}
     subsets = [s["trained_subset"] for s in sweep["runs"].values()]
     assert {s["set"] for s in subsets} == {WF} and len({s["seed"] for s in subsets}) == 1

@@ -256,9 +256,30 @@ old cards are byte-identical to `data/card-ref`.
 - **What training buys is a safety margin.** "Own card removed" counts the images that would be accepted as another card
   if their own card were missing (e.g. a card from a set we don't have). Untrained White Flare cards have 59 of those,
   trained ones none. Training on 35 cards halves it, and was the only run that accepted a wrong card (2 of 2,840).
-- **Known limitations.** No real White Flare photos yet: these are synthetic stress copies, which have flattered every
-  model so far. The real photos are only of 151 and Mega Evolution (97 val), and differences of 1 to 3 are noise.
-  No model is promoted; v0.4.1 stays the demo model.
+- **Known limitations.** Stress images are synthetic copies, which have flattered every model so far; see the real
+  photos below. Differences of 1 to 3 are noise. No model is promoted; v0.4.1 stays the demo model.
+
+### Real White Flare photos (2026-12-07)
+97 photos of 48 White Flare cards (23 common, 24 uncommon, 1 rare) by E (`es`, `phone1`, 19) and EV (`ev`, `iphone16`,
+78), labels checked by eye; see `docs/DATASET.md`. `wf-20-photos` is `wf-20` with all 48 cards in `keep_out`, so none
+of them is trained on. Scored on the cleaned photos (val and test together), cropping, cut-off 0.863.
+
+| Run | Photographed cards trained | Right | Accepted | Wrong card accepted | Stress: wrong accepted / own card removed |
+|---|---|---|---|---|---|
+| wf-0 | 0 of 48 | 95/97 | 88/97 | 0 | 0 / 92 |
+| wf-20 | 8 of 48 | 96/97 | 92/97 | 0 | 2 / 82 |
+| **wf-20-photos** | **0 of 48** | **96/97** | **92/97** | **0** | 1 / 62 |
+| wf-100 | 48 of 48 | 97/97 | 96/97 | 0 | 0 / 2 |
+
+- **Real photos agree: cards never trained on are recognised.** With none of the 48 cards trained on, 96 of 97 photos
+  matched the right card and none was answered wrongly. Training on every card gets 97/97.
+- **Training mostly adds confidence.** The photos the cards-never-trained runs miss are below the cut-off ("unknown"),
+  not wrong: 92 answered against 96 with all cards trained. Training on 35 other White Flare cards (wf-20-photos)
+  answered 4 more than no White Flare training (wf-0).
+- **The one hard card is Deerling (006)**, plain and reverse holo. Without training it is closest to the Ferroseed
+  illustration rare (148), below the cut-off; trained, it is right.
+- Two more photos show a plain Basic Psychic Energy, which isn't an indexed card; they were left out.
+
 
 ## Networks, fingerprint size and epochs (Story #79)
 `embed_dim` adds a projection layer after the backbone (a smaller fingerprint); `architecture` can be resnet18, resnet34 or

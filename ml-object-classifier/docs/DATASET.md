@@ -97,6 +97,8 @@ Scored once with **v0.4.1** (cropping when matching, 0.863):
 - **Why:** the card finder chose the dark monitor corner (3 photos), only the art (1), or nothing (1). The whole photo is never tried turned upright. Turned 270°, the whole photo gives the right card above 0.863 for all 5 (0.869 to 0.926).
 - **Possible fix, not built:** also try the whole photo turned both ways when it's landscape, and prefer a card-coloured region over a dark one. It would need fresh sideways photos to measure fairly, because these 5 showed the problem.
 
+**White Flare (`sv10.5w`, Story #84), 2026-12-07: 48 cards, 97 photos.** From E's Desktop folder (copied; the originals are untouched), no GPS, no duplicates. E (`es`, `phone1`, 4032×2268): 19 photos of 19 cards. EV (`ev`, `iphone16`, 1450×2576, larger than EV's earlier 720×1280): 78 photos of all 48 cards. 23 common, 24 uncommon, 1 rare, no special card. Every label was checked by eye against the reference image; a model's suggestion was wrong only for Deerling (006). Two more photos of a plain Basic Psychic Energy aren't indexed cards and are not in `photos/`. None of these 48 cards is trained on in the `wf-20-photos` run.
+
 **Scarlet & Violet 151.** First batch, collected 2026-11-11: **30 cards, 1 photo each** (photographer `es`, phone `phone1`, 2268×4032). The cards were chosen evenly across set 151 to cover every rarity (see the checklist in `Pictures\Poki card photo set`). The photos were taken from the print sheet on a monitor, at varied angles and with some cards partly cut off.
 
 `check_photos.py` kept 30 and rejected 0. It split the photos by card into 15 val and 15 test (`photos.seed: 42`).
