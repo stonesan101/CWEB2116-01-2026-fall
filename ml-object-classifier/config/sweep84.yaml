@@ -1,0 +1,17 @@
+# Story #84 (src/sweep_matcher.py --sweep config/sweep84.yaml), run on aidev. White Flare (sv10.5w) is in the index
+# in every run; only the share of its cards the backbone is fine-tuned on changes. Scored like v0.4.1: cropping when
+# matching, fixed cut-off 0.863. keep_out: the White Flare cards E photographs, never trained on in wf-20.
+name: story84
+removed_limit: 1
+score_crop: true
+score_threshold: 0.863
+base:
+  data_root: data/card-ref-v04   # v0.4.0's training (20 copies per card), the rest linked to data/card-ref
+  crop: false
+  learning_rate: 0.0001
+  fine_tune_epochs: 8
+  architecture: resnet18
+runs:
+  wf-0:   {trained_subset: {set: sv10.5w, fraction: 0, seed: 84}}
+  wf-20:  {trained_subset: {set: sv10.5w, fraction: 0.2, seed: 84, keep_out: []}}
+  wf-100: {trained_subset: {set: sv10.5w, fraction: 1, seed: 84}}

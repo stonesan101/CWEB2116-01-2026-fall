@@ -29,7 +29,7 @@ output:
 # Artifacts go to MODEL_ARTIFACT_DIR / RESULTS_DIR (default models/ and results/).
 card_matcher:
   model_version: card-matcher-v0.7.0   # bump for every new run
-  dataset_version: tcgdex-ref-v2
+  dataset_version: tcgdex-ref-v3
   data_root: data/card-ref             # relative to ml-object-classifier/
   architecture: resnet18
   pretrained: true                     # public torchvision weights; false for offline runs
