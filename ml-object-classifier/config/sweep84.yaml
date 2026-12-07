@@ -6,7 +6,7 @@ removed_limit: 1
 score_crop: true
 score_threshold: 0.863
 base:
-  data_root: data/card-ref-v04   # v0.4.0's training (20 copies per card), the rest linked to data/card-ref
+  data_root: data/card-ref-wf-v04  # the #84 data (with White Flare), train.csv cut to v0.4.0's 20 copies per card
   crop: false
   learning_rate: 0.0001
   fine_tune_epochs: 8
