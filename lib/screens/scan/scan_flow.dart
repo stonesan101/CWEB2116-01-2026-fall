@@ -22,6 +22,7 @@ Future<void> startScanFlow(BuildContext context) async {
         result: card.result,
         canSave: true,
         saved: card.saved,
+        scanId: card.scanId,
       ),
     );
     if (scanAgain != true) return;

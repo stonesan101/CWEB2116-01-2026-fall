@@ -388,7 +388,7 @@ void main() {
       ]) {
         final source = File(path).readAsStringSync();
         expect(source, isNot(contains('Color(0x')), reason: path);
-        expect(source, isNot(contains('Colors.')), reason: path);
+        expect(source, isNot(contains(RegExp(r'(?<!App)Colors\.'))), reason: path);
         expect(source, isNot(contains('fontSize')), reason: path);
       }
     });

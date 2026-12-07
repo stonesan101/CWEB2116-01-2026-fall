@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../models/scan_feedback.dart';
 import '../models/scan_history_entry.dart';
 import '../models/scan_result.dart';
 import 'identify_api.dart';
@@ -70,6 +71,17 @@ class ApiScanHistoryRepository implements ScanHistoryRepository {
         known: name != null,
       ),
       scannedAt: DateTime.parse(scan['createdAt'] as String).toLocal(),
+      feedback: switch (scan['feedback']) {
+        'correct' => const ScanFeedback.correct(),
+        'wrong' => ScanFeedback.wrong(switch (scan['correctedCard']) {
+          {'id': final String id, 'name': final String name} => CardChoice(
+            id: id,
+            name: name,
+          ),
+          _ => null,
+        }),
+        _ => null,
+      },
     );
   }
 

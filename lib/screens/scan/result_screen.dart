@@ -4,12 +4,16 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../../app_routes.dart';
+import '../../models/scan_feedback.dart';
 import '../../models/scan_result.dart';
 import '../../services/card_details_api.dart';
+import '../../services/feedback_api.dart';
 import '../../services/scan_history_repository.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/spinning_poke_ball.dart';
 import '../auth/auth_service.dart';
+import 'card_picker.dart';
+import 'feedback_panel.dart';
 
 /// What the scanner hands to the result screen through the route arguments.
 class ResultScreenArgs {
@@ -18,7 +22,15 @@ class ResultScreenArgs {
     this.result = ScanResult.placeholder,
     this.canSave = false,
     this.saved = false,
+    this.scanId,
+    this.feedback,
   });
+
+  /// The saved scan on the server, for "Was this correct?" (Story #58).
+  final String? scanId;
+
+  /// The answer the user already gave, from History.
+  final ScanFeedback? feedback;
 
   /// The photo the user just captured; kept in memory only.
   final Uint8List? imageBytes;
@@ -31,9 +43,6 @@ class ResultScreenArgs {
   /// True when the server already saved the new scan (Story #56).
   final bool saved;
 }
-
-/// The user's answer to "Was this result correct?".
-enum ResultFeedback { correct, incorrect }
 
 /// Shows what the scanner identified: the card's picture, name, set and
 /// number from TCGdex, the confidence, with feedback and Scan Again.
@@ -55,6 +64,10 @@ class ResultScreen extends StatefulWidget {
     this.loadCardDetails,
     this.historyRepository,
     this.saved = false,
+    this.scanId,
+    this.feedback,
+    this.saveFeedback,
+    this.searchCards,
   });
 
   final AuthService authService;
@@ -70,6 +83,16 @@ class ResultScreen extends StatefulWidget {
   /// Whether the scan is already in History.
   final bool saved;
 
+  /// The saved scan, and the answer already given to "Was this correct?".
+  final String? scanId;
+  final ScanFeedback? feedback;
+
+  /// Saves an answer; the question is hidden without one (Story #58).
+  final FeedbackSaver? saveFeedback;
+
+  /// Finds the right card after a No; null until card search (#57) exists.
+  final CardSearcher? searchCards;
+
   @override
   State<ResultScreen> createState() => _ResultScreenState();
 }
@@ -80,8 +103,20 @@ class _ResultScreenState extends State<ResultScreen> {
   /// The matched card's details, when there is a card to look up.
   Future<CardDetails?>? _details;
 
-  ResultFeedback? _feedback;
   late _SaveState _save = widget.saved ? _SaveState.saved : _SaveState.idle;
+
+  late String? _scanId = widget.scanId;
+  late ScanFeedback? _feedback = widget.feedback;
+
+  /// An answer being saved, or kept for Retry after it failed.
+  ScanFeedback? _pending;
+  bool _sending = false;
+  String? _feedbackError;
+
+  /// A scan that is saved, or can be once the user is signed in.
+  bool get _canAskFeedback =>
+      widget.saveFeedback != null &&
+      (_scanId != null || widget.historyRepository != null);
 
   @override
   void initState() {
@@ -130,7 +165,10 @@ class _ResultScreenState extends State<ResultScreen> {
     final messenger = ScaffoldMessenger.of(context);
     String message;
     try {
-      await repository.saveScan(widget.result, thumbnail: widget.imageBytes);
+      _scanId = (await repository.saveScan(
+        widget.result,
+        thumbnail: widget.imageBytes,
+      )).id;
       message = 'Saved to History';
       if (mounted) setState(() => _save = _SaveState.saved);
     } on ScanHistoryException catch (e) {
@@ -147,18 +185,22 @@ class _ResultScreenState extends State<ResultScreen> {
   }
 
   /// Offers Log in or Create account. True once the user is signed in.
-  Future<bool> _askToLogIn() async {
+  Future<bool> _askToLogIn({
+    String title = 'Log in to save',
+    String message =
+        'Log in or create a free account to save this scan to your History.',
+  }) async {
     final choice = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: AppColors.surface,
-        title: const Text(
-          'Log in to save',
-          style: TextStyle(color: AppColors.textPrimary),
+        title: Text(
+          title,
+          style: const TextStyle(color: AppColors.textPrimary),
         ),
-        content: const Text(
-          'Log in or create a free account to save this scan to your History.',
-          style: TextStyle(color: AppColors.textSecondary),
+        content: Text(
+          message,
+          style: const TextStyle(color: AppColors.textSecondary),
         ),
         actions: [
           TextButton(
@@ -199,14 +241,80 @@ class _ResultScreenState extends State<ResultScreen> {
     return widget.authService.isLoggedIn();
   }
 
-  void _giveFeedback(ResultFeedback feedback) {
-    setState(() => _feedback = feedback);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(content: Text('Thanks for your feedback!')),
-      );
+  /// Yes saves at once; No asks which card it is first. A scan that isn't
+  /// saved yet needs a signed-in user, and is saved before the answer.
+  Future<void> _answer(bool correct) async {
+    if (_sending) return;
+    if (_scanId == null &&
+        !await widget.authService.isLoggedIn() &&
+        !(mounted &&
+            await _askToLogIn(
+              title: 'Log in to give feedback',
+              message:
+                  'Log in or create a free account to tell us whether we '
+                  'got your card right.',
+            ))) {
+      return;
+    }
+    if (!mounted) return;
+    final feedback = correct
+        ? const ScanFeedback.correct()
+        : await showCardPicker(context, widget.searchCards);
+    if (feedback == null || !mounted) return;
+    _pending = feedback;
+    await _sendFeedback();
   }
+
+  Future<void> _sendFeedback() async {
+    final feedback = _pending!;
+    setState(() {
+      _sending = true;
+      _feedbackError = null;
+    });
+    String? error;
+    try {
+      final id = _scanId ??= (await widget.historyRepository!.saveScan(
+        widget.result,
+        thumbnail: widget.imageBytes,
+      )).id;
+      if (mounted) setState(() => _save = _SaveState.saved);
+      await widget.saveFeedback!(id, feedback);
+    } on FeedbackException catch (e) {
+      error = e.message;
+    } on ScanHistoryException catch (e) {
+      error = e.message;
+    } catch (_) {
+      // Never show raw errors (paths, URLs, stack traces) to the user.
+      error = 'Your answer could not be saved.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _sending = false;
+      _feedbackError = error;
+      if (error == null) {
+        _feedback = feedback;
+        _pending = null;
+      }
+    });
+    if (error == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Thanks for your feedback!')),
+        );
+    }
+  }
+
+  Widget _feedbackPanel() => _Panel(
+        title: 'Was this correct?',
+        child: FeedbackPanel(
+          saved: _feedback,
+          saving: _sending,
+          error: _feedbackError,
+          onAnswer: _answer,
+          onRetry: _sendFeedback,
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -303,11 +411,21 @@ class _ResultScreenState extends State<ResultScreen> {
           Text('${card.setName} · ${card.number}', style: AppTextStyles.subtitle),
         ],
         const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: _CategoryChip(category: result.category),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _CategoryChip(category: result.category),
+            if (result.lowConfidence) const LowConfidenceBadge(),
+          ],
         ),
         const SizedBox(height: 20),
+
+        // Unsure results ask first (Story #58).
+        if (_canAskFeedback && result.lowConfidence) ...[
+          _feedbackPanel(),
+          const SizedBox(height: 16),
+        ],
 
         _ConfidenceCard(result: result),
         const SizedBox(height: 16),
@@ -329,15 +447,10 @@ class _ResultScreenState extends State<ResultScreen> {
               style: AppTextStyles.body,
             ),
           ),
-        const SizedBox(height: 16),
-
-        _Panel(
-          title: 'Was this result correct?',
-          child: _FeedbackButtons(
-            selected: _feedback,
-            onSelected: _giveFeedback,
-          ),
-        ),
+        if (_canAskFeedback && !result.lowConfidence) ...[
+          const SizedBox(height: 16),
+          _feedbackPanel(),
+        ],
         const SizedBox(height: 24),
 
         if (widget.historyRepository != null) ...[
@@ -767,45 +880,6 @@ class _ConfidenceCard extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _FeedbackButtons extends StatelessWidget {
-  const _FeedbackButtons({required this.selected, required this.onSelected});
-
-  final ResultFeedback? selected;
-  final ValueChanged<ResultFeedback> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget button(ResultFeedback value, IconData icon, String label) {
-      final isSelected = selected == value;
-      return Expanded(
-        child: OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: isSelected
-                ? AppColors.surface
-                : AppColors.textPrimary,
-            backgroundColor: isSelected ? AppColors.yellow : null,
-            side: BorderSide(
-              color: isSelected ? AppColors.yellow : AppColors.textSecondary,
-            ),
-            padding: const EdgeInsets.symmetric(vertical: 12),
-          ),
-          onPressed: () => onSelected(value),
-          icon: Icon(icon),
-          label: Text(label),
-        ),
-      );
-    }
-
-    return Row(
-      children: [
-        button(ResultFeedback.correct, Icons.thumb_up_alt_outlined, 'Yes'),
-        const SizedBox(width: 12),
-        button(ResultFeedback.incorrect, Icons.thumb_down_alt_outlined, 'No'),
-      ],
     );
   }
 }

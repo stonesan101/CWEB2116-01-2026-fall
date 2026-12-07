@@ -40,6 +40,15 @@ abstract final class AppTextStyles {
     fontSize: 16,
     fontWeight: FontWeight.w600,
   );
+
+  /// Text the user types, and the names in pick lists.
+  static const input = TextStyle(color: AppColors.textPrimary, fontSize: 16);
+
+  /// Small bold label on a colored badge, e.g. "Not sure about this one".
+  static const badge = TextStyle(
+    color: AppColors.textPrimary,
+    fontWeight: FontWeight.w600,
+  );
 }
 
 abstract final class AppShapes {
@@ -47,6 +56,11 @@ abstract final class AppShapes {
   static final card = RoundedRectangleBorder(
     borderRadius: BorderRadius.circular(16),
     side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+  );
+
+  /// Bottom sheets, rounded at the top like the cards.
+  static const sheet = RoundedRectangleBorder(
+    borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
   );
 }
 
