@@ -39,8 +39,7 @@ works while developing.
 
 ## Health check
 
-- **Server:** `GET /api/health` on auth_server returns `200 {"status":"ok"}`. No login needed. Story #54 will add `version` and
-  dependency `checks` (database, card matcher).
+- **Server:** `GET /api/health` on auth_server. No login needed. Returns `200 {"status":"ok", ...}` when every configured dependency is up, or `503 {"status":"degraded", ...}` when one is down. See [GET /api/health](../README.md#get-apihealth-story-54) for the full response.
 - **App:** `HealthApi` (`lib/services/health_api.dart`) calls it once when Home opens. The result is `healthy`,
   `unreachable` (no connection), `timeout` (no reply in 5 seconds) or `invalidResponse` (wrong status or body).
 - **Shown:** Home's status line drops "Offline mode" only when the server is healthy. Until the check answers, it shows
