@@ -10,10 +10,17 @@ import 'camera_capture_page.dart';
 
 /// What [ScanScreen] closes with: the photo and what the server identified.
 class IdentifiedCard {
-  const IdentifiedCard({required this.bytes, required this.result});
+  const IdentifiedCard({
+    required this.bytes,
+    required this.result,
+    this.saved = false,
+  });
 
   final Uint8List bytes;
   final ScanResult result;
+
+  /// Whether the server already saved the scan to History.
+  final bool saved;
 }
 
 /// Opened by Home's "Start Scanning" button.
@@ -43,8 +50,11 @@ class ScanScreen extends StatelessWidget {
         final navigator = Navigator.of(context);
         try {
           final result = await identifyApi.identify(card.bytes);
-          navigator.pop(
-              IdentifiedCard(bytes: card.bytes, result: result.toScanResult()));
+          navigator.pop(IdentifiedCard(
+            bytes: card.bytes,
+            result: result.toScanResult(),
+            saved: result.scanId != null,
+          ));
         } on IdentifyApiException catch (error) {
           messenger
             ..hideCurrentSnackBar()

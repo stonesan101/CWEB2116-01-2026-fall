@@ -117,6 +117,17 @@ class UploadDir {
     final file = _file(name);
     if (await file.exists()) await file.delete();
   }
+
+  /// The photo stored as [name], or null when it is gone. Anything but a name
+  /// made by [write] is null too, so this can't reach another file (Story #56).
+  Future<Uint8List?> read(String name) async {
+    if (!RegExp(r'^[0-9a-f]{32}\.(jpg|png|webp)$').hasMatch(name)) return null;
+    try {
+      return await _file(name).readAsBytes();
+    } on PathNotFoundException {
+      return null;
+    }
+  }
 }
 
 /// Stores the image and the rows of a scan, or neither.

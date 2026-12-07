@@ -96,6 +96,26 @@ For a signed-in user, `POST /api/identify` stores the photo, one `scans` row and
 | Database or folder problem, the card isn't in `objects`, or no model version is active | Nothing. The card is still returned and the server logs why | `null` |
 | No `DB_HOST` | Nothing | `null` |
 
+## Scan history (Story #56)
+
+A signed-in user's saved scans. Every route needs `Authorization: Bearer <jwt>`, and the user is always found from the email in the token.
+
+| Route | Answer |
+| --- | --- |
+| `GET /api/history?limit=20&before=<cursor>` | `{"scans": [...], "next": "<cursor>" or null}`, newest first. `limit` is 1 to 50 (default 20). Send `next` as `before` to get the next page. |
+| `GET /api/history/{id}` | One scan: `id`, `cardName`, `set`, `number`, `confidence`, `feedback` (`correct`, `incorrect` or null), `createdAt` (UTC). An unrecognised card has null card fields. |
+| `GET /api/history/{id}/image` | The photo with its content type, never cached by others |
+| `DELETE /api/history/{id}` | 204. Deletes the scan, its prediction and feedback, and then its photo. A photo that can't be deleted is written to the server log. |
+
+| Status | When |
+| --- | --- |
+| 400 | `limit` or `before` is not valid |
+| 401 | No token, or an invalid or expired one |
+| 404 | The scan doesn't exist or belongs to someone else (the same answer), or its photo is gone |
+| 503 | The database is down, or the server runs without `DB_HOST` |
+
+Scans come from the `scan_history` view. The set and number come from the card of the view's prediction.
+
 ## Security
 
 ### Credentials in .env

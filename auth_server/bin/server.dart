@@ -7,8 +7,10 @@ import 'dart:convert';
 import 'package:flutter_application_1/screens/auth/user_store.dart';
 import 'package:bcrypt/bcrypt.dart';
 import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
+import 'auth_token.dart';
 import 'card_matcher.dart';
 import 'db_config.dart';
+import 'history.dart';
 import 'identify.dart';
 import 'mysql_user_store.dart';
 import 'scan_store.dart';
@@ -28,6 +30,9 @@ late final SaveScan? _saveScan;
 /// Guests can scan without logging in, at most 10 times a minute (Story #48).
 final _guestLimiter = GuestRateLimiter();
 
+/// A signed-in user's saved scans (Story #56).
+late final Handler _history;
+
 // Routing
 final _router = Router()
   ..get('/health', _healthHandler)
@@ -39,6 +44,7 @@ final _router = Router()
   ..get('/admin', _adminHandler)
   ..patch('/api/account', _updateAccountHandler)
   ..delete('/api/account', _deleteAccountHandler)
+  ..mount('/api/history', (Request req) => _history(req))
   ..post('/api/identify', (Request req) => handleIdentify(req, _jwtSecret,
       classify: _classifyCard,
       saveScan: _saveScan,
@@ -189,16 +195,7 @@ Future<Response> _adminHandler(Request req) async {
 }
 
 /// The email in a valid bearer token, or null.
-String? _emailFromToken(Request req) {
-  final authHeader = req.headers['authorization'];
-  if (authHeader == null || !authHeader.startsWith('Bearer ')) return null;
-  try {
-    final email = JWT.verify(authHeader.substring(7), _jwtSecret).payload['email'];
-    return email is String ? email : null;
-  } on JWTException {
-    return null;
-  }
-}
+String? _emailFromToken(Request req) => emailFromToken(req, _jwtSecret);
 
 Future<Map<String, dynamic>?> _jsonBody(Request req) async {
   try {
@@ -310,6 +307,7 @@ void main(List<String> args) async {
     _userStore = InMemoryUserStore(admins: adminEmails);
     _saveScan = null;
     stderr.writeln('Users: in memory (set DB_HOST to use MySQL)');
+    _history = historyHandler(_jwtSecret, null, null);
   } else {
     final UploadDir uploads;
     try {
@@ -328,6 +326,7 @@ void main(List<String> args) async {
     _userStore = store;
     _saveScan = ScanSaver(uploads, MySqlScanStore(db)).save;
     stderr.writeln('Users: MySQL $db');
+    _history = historyHandler(_jwtSecret, MySqlHistoryStore(db), uploads);
   }
 
   final server = await serve(handler, ip, port);
