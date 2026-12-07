@@ -40,6 +40,13 @@ abstract final class AppTextStyles {
     fontSize: 16,
     fontWeight: FontWeight.w600,
   );
+
+  /// Small note under a value, e.g. "TCGplayer market price".
+  static const caption = TextStyle(
+    color: AppColors.textSecondary,
+    fontSize: 12,
+    fontStyle: FontStyle.italic,
+  );
 }
 
 abstract final class AppShapes {

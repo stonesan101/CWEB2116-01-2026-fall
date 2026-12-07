@@ -594,7 +594,7 @@ class _DetailsMissing extends StatelessWidget {
   }
 }
 
-/// Set, number and rarity, one per row.
+/// Set, number, rarity and price, one per row.
 class _CardFacts extends StatelessWidget {
   const _CardFacts({required this.card});
 
@@ -602,7 +602,8 @@ class _CardFacts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget row(String label, String value) => Padding(
+    final valueStyle = AppTextStyles.body.copyWith(color: AppColors.textPrimary);
+    Widget row(String label, List<Widget> value) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -612,20 +613,32 @@ class _CardFacts extends StatelessWidget {
                 child: Text(label, style: AppTextStyles.body),
               ),
               Expanded(
-                child: Text(
-                  value,
-                  style: AppTextStyles.body.copyWith(color: AppColors.textPrimary),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: value,
                 ),
               ),
             ],
           ),
         );
+    Widget text(String value) => Text(value, style: valueStyle);
 
+    final source = card.priceSource;
     return Column(
       children: [
-        row('Set', card.setName),
-        row('Number', card.number),
-        if (card.rarity != null) row('Rarity', card.rarity!),
+        row('Set', [text(card.setName)]),
+        row('Number', [text(card.number)]),
+        if (card.rarity != null) row('Rarity', [text(card.rarity!)]),
+        // Story #86: TCGdex's price for each version of the card.
+        row('Price', [
+          if (card.prices.isEmpty)
+            Text('No price available', style: AppTextStyles.body)
+          else
+            for (final price in card.prices)
+              text('${price.formatted} · ${price.variant}'),
+          if (card.prices.isNotEmpty && source != null)
+            Text(source, style: AppTextStyles.caption),
+        ]),
       ],
     );
   }
