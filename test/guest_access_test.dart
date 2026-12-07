@@ -15,6 +15,7 @@ import 'package:flutter_application_1/screens/auth/login_screen.dart';
 import 'package:flutter_application_1/screens/auth/register_screen.dart';
 import 'package:flutter_application_1/screens/home/home_screen.dart';
 import 'package:flutter_application_1/screens/scan/result_screen.dart';
+import 'package:flutter_application_1/services/health_api.dart';
 import 'package:flutter_application_1/services/scan_history_repository.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -89,6 +90,10 @@ class SlowAuth extends StubAuth {
   @override
   Future<bool> isLoggedIn() => answer.future;
 }
+
+/// A fake backend health check (#10), so these tests never send GET /health
+/// and only the auth requests they expect show up in [withFakeServer]'s calls.
+Future<HealthStatus> serverDown() async => HealthStatus.unreachable;
 
 /// Runs [body] with a fake auth server that accepts every account. The paths
 /// it was sent are added to [calls].
@@ -167,6 +172,7 @@ Future<RecordingHistoryRepository> openScanResult(
     ObjectScannerApp(
       baseUrl: 'http://localhost:8080',
       historyRepository: repo,
+      healthChecker: serverDown,
     ),
   );
   await tester.pump(const Duration(seconds: 1));
@@ -322,7 +328,12 @@ void main() {
     tester.view.physicalSize = const Size(1080, 2340);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(ObjectScannerApp(baseUrl: 'http://localhost:8080'));
+    await tester.pumpWidget(
+      ObjectScannerApp(
+        baseUrl: 'http://localhost:8080',
+        healthChecker: serverDown,
+      ),
+    );
     await tester.pump(const Duration(seconds: 1));
 
     await tester.tap(find.text('Settings'));
@@ -455,6 +466,7 @@ void main() {
           key: UniqueKey(), // a fresh app, as after a restart
           baseUrl: 'http://localhost:8080',
           preferences: await AppPreferences.load(),
+          healthChecker: serverDown,
         ),
       );
       await tester.pump(const Duration(seconds: 1));

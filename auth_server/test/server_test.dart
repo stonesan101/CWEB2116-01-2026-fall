@@ -40,6 +40,13 @@ void main() {
 
   tearDown(() => p.kill());
 
+  test('Health', () async {
+    final response = await get(Uri.parse('$host/health'));
+    expect(response.statusCode, 200);
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    expect(data['status'], 'healthy');
+  });
+
   test('Root', () async {
     final response = await get(Uri.parse('$host/'));
     expect(response.statusCode, 200);

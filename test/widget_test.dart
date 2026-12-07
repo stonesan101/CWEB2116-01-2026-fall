@@ -7,20 +7,30 @@ import 'package:flutter_application_1/screens/home/home_screen.dart';
 import 'package:flutter_application_1/screens/settings/settings_screen.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_application_1/services/health_api.dart';
 
 // The dashboard's scan icon pulses forever, so these tests use pump()
 // instead of pumpAndSettle().
 
 /// Renders at a phone-sized screen (Galaxy A27: 1080x2340 at 3x).
+/// Fake health checks, so widget tests never depend on a real server.
+Future<HealthStatus> serverDown() async => HealthStatus.unreachable;
+Future<HealthStatus> serverUp() async => HealthStatus.healthy;
+
 Future<void> pumpApp(
   WidgetTester tester, {
   UserSession session = UserSession.mock,
+  HealthChecker healthChecker = serverDown,
 }) async {
   tester.view.physicalSize = const Size(1080, 2340);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
-    ObjectScannerApp(baseUrl: 'http://localhost:8080', session: session),
+    ObjectScannerApp(
+      baseUrl: 'http://localhost:8080',
+      session: session,
+      healthChecker: healthChecker,
+    ),
   );
   // Let the dashboard's entrance animation finish, and let the real
   // isLoggedIn() check resolve.
@@ -45,6 +55,23 @@ void main() {
     expect(greetingFor(DateTime(2026, 1, 1, 8)), 'Good morning');
     expect(greetingFor(DateTime(2026, 1, 1, 13)), 'Good afternoon');
     expect(greetingFor(DateTime(2026, 1, 1, 20)), 'Good evening');
+  });
+
+  testWidgets('Status shows Offline mode when the server is unreachable', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, healthChecker: serverDown);
+
+    expect(find.text('Signed in · Offline mode'), findsOneWidget);
+  });
+
+  testWidgets('Status drops Offline mode when the server is healthy', (
+    WidgetTester tester,
+  ) async {
+    await pumpApp(tester, healthChecker: serverUp);
+
+    expect(find.text('Signed in'), findsOneWidget);
+    expect(find.text('Signed in · Offline mode'), findsNothing);
   });
 
   testWidgets('Dashboard shows user status and primary actions', (
