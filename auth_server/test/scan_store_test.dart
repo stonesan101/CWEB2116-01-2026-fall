@@ -135,7 +135,7 @@ void main() {
           {'id', 'contentType', 'sizeBytes', 'result', 'scanId'});
       expect(data['scanId'], 1);
       expect(data['id'], startsWith('identification-'));
-      expect(data['result'], _pikachu.toJson());
+      expect(data['result'], {..._pikachu.toJson(), 'lowConfidence': false});
     });
 
     test('scanId is null when scans are not being saved', () async {

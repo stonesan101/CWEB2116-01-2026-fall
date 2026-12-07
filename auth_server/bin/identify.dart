@@ -8,6 +8,10 @@ import 'package:http_parser/http_parser.dart';
 import 'package:mime/mime.dart';
 import 'package:shelf/shelf.dart';
 
+/// `model_versions.confidence_threshold`'s default, used when there is no
+/// active model to read it from (Story #58).
+const defaultConfidenceThreshold = 0.7;
+
 /// Largest image `POST /api/identify` accepts.
 const defaultMaxImageBytes = 5 * 1024 * 1024;
 
@@ -120,6 +124,7 @@ Future<Response> handleIdentify(
   ImageClassifier classify = unclassified,
   SaveScan? saveScan,
   GuestRateLimiter? guestLimiter,
+  Future<double?> Function()? confidenceThreshold,
 }) async {
   final authHeader = request.headers['authorization'];
   String? email; // stays null for a guest
@@ -214,6 +219,12 @@ Future<Response> handleIdentify(
       stderr.writeln('identify: scan not saved: $e');
     }
   }
+  double? threshold;
+  try {
+    threshold = await confidenceThreshold?.call();
+  } catch (e) {
+    stderr.writeln('identify: threshold not read: $e');
+  }
   return _json(200, {
     'success': true,
     'data': {
@@ -221,7 +232,11 @@ Future<Response> handleIdentify(
       'scanId': scanId,
       'contentType': detectedType,
       'sizeBytes': image.length,
-      'result': result.toJson(),
+      'result': {
+        ...result.toJson(),
+        'lowConfidence':
+            result.confidence < (threshold ?? defaultConfidenceThreshold),
+      },
     },
   });
 }

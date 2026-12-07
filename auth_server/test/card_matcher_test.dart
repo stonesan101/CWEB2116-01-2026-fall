@@ -131,6 +131,7 @@ void main() {
         'modelVersion': 'card-matcher-v0.3.0',
         'cardId': 'sv03.5-025',
         'known': true,
+        'lowConfidence': false,
       });
     });
 

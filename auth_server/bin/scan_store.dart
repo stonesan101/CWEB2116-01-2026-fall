@@ -215,3 +215,18 @@ class MySqlScanStore implements ScanStore {
             e is ScanNotSaved ? e : ScanNotSaved(mySqlReason(e, config)),
       );
 }
+
+/// Reads the active model version's `confidence_threshold`, or null when no
+/// version is active (Story #58). Throws when the database can't be reached.
+Future<double?> Function() activeConfidenceThreshold(DbConfig config,
+        {Duration timeout = const Duration(seconds: 5)}) =>
+    () => withMySql(config, timeout, (conn) async {
+          final row = (await preparedQuery(conn,
+                  'SELECT confidence_threshold FROM model_versions WHERE is_active',
+                  []))
+              .rows
+              .firstOrNull;
+          return row == null
+              ? null
+              : double.parse(row.colByName('confidence_threshold')!);
+        }, onError: (e) => ScanNotSaved(mySqlReason(e, config)));

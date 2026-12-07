@@ -352,7 +352,7 @@ void _mysqlTests() {
 
     Future<Map<String, dynamic>> scanInHistory(int id, String email) async =>
         _json(await history(Request('GET',
-            Uri.parse('http://localhost/api/history/$id'),
+            Uri.parse('http://localhost/$id'),
             headers: {'authorization': 'Bearer ${_token(email)}'})));
 
     setUpAll(() async {

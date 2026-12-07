@@ -10,6 +10,7 @@ import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
 import 'auth_token.dart';
 import 'card_matcher.dart';
 import 'db_config.dart';
+import 'feedback.dart';
 import 'history.dart';
 import 'identify.dart';
 import 'mysql_user_store.dart';
@@ -33,6 +34,12 @@ final _guestLimiter = GuestRateLimiter();
 /// A signed-in user's saved scans (Story #56).
 late final Handler _history;
 
+/// "Was this correct?" answers (Story #58).
+late final Handler _feedback;
+
+/// The active model's confidence threshold; null without a database.
+late final Future<double?> Function()? _threshold;
+
 // Routing
 final _router = Router()
   ..get('/health', _healthHandler)
@@ -45,10 +52,12 @@ final _router = Router()
   ..patch('/api/account', _updateAccountHandler)
   ..delete('/api/account', _deleteAccountHandler)
   ..mount('/api/history', (Request req) => _history(req))
+  ..post('/api/feedback', (Request req) => _feedback(req))
   ..post('/api/identify', (Request req) => handleIdentify(req, _jwtSecret,
       classify: _classifyCard,
       saveScan: _saveScan,
-      guestLimiter: _guestLimiter));
+      guestLimiter: _guestLimiter,
+      confidenceThreshold: _threshold));
 
 Response _healthHandler(Request req) {
   return Response.ok(jsonEncode({'status': 'healthy'}));
@@ -308,6 +317,8 @@ void main(List<String> args) async {
     _saveScan = null;
     stderr.writeln('Users: in memory (set DB_HOST to use MySQL)');
     _history = historyHandler(_jwtSecret, null, null);
+    _feedback = feedbackHandler(_jwtSecret, null);
+    _threshold = null;
   } else {
     final UploadDir uploads;
     try {
@@ -327,6 +338,8 @@ void main(List<String> args) async {
     _saveScan = ScanSaver(uploads, MySqlScanStore(db)).save;
     stderr.writeln('Users: MySQL $db');
     _history = historyHandler(_jwtSecret, MySqlHistoryStore(db), uploads);
+    _feedback = feedbackHandler(_jwtSecret, MySqlFeedbackStore(db));
+    _threshold = activeConfidenceThreshold(db);
   }
 
   final server = await serve(handler, ip, port);
