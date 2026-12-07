@@ -179,7 +179,7 @@ def test_config_gives_the_special_rarities_60_copies():
 
 def test_training_config_is_v070_with_v040_settings():
     cfg = yaml.safe_load((ROOT / "config" / "training.yaml").read_text(encoding="utf-8"))["card_matcher"]
-    assert cfg["model_version"] == "card-matcher-v0.7.0"
+    assert cfg["model_version"] == "card-matcher-v0.8.0"  # #84 trains v0.8.0 with the same v0.4.0 settings
     assert cfg["crop"] is False and cfg["train_photo_cards"] == [] and cfg["fine_tune_epochs"] == 8
     assert cfg["learning_rate"] == 0.0001 and cfg["image_size"] == 224 and cfg["seed"] == 42
     assert cfg.get("crop_scale_min", 0.6) == 0.6 and cfg.get("photo_weight", 1) == 1
