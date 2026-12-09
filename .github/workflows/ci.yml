@@ -25,3 +25,60 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+
+  server:
+    name: Server (dart test + MySQL)
+    runs-on: ubuntu-latest
+
+    # Made-up test values for a throwaway database that only exists
+    # during this run (security 1: no real secrets).
+    env:
+      DB_ROOT_PASSWORD: ci-root-test-only
+      APP_API_PASSWORD: ci-app-api-test-only
+      APP_ADMIN_PASSWORD: ci-app-admin-test-only
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-test-only
+        ports:
+          - 3306:3306
+        # Wait until MySQL accepts connections before the steps start.
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci-root-test-only"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.5
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - name: Set up the test database
+        run: |
+          mysql -h 127.0.0.1 -uroot -p"$DB_ROOT_PASSWORD" < database/setup/create-db-and-users.sql
+          mysql -h 127.0.0.1 -uroot -p"$DB_ROOT_PASSWORD" < database/setup/schemas.sql
+          mysql -h 127.0.0.1 -uroot -p"$DB_ROOT_PASSWORD" < database/setup/privileges.sql
+          # The setup script makes random passwords; CI sets known test ones.
+          mysql -h 127.0.0.1 -uroot -p"$DB_ROOT_PASSWORD" -e "
+            ALTER USER 'app_api'@'%' IDENTIFIED BY '$APP_API_PASSWORD';
+            ALTER USER 'app_admin'@'%' IDENTIFIED BY '$APP_ADMIN_PASSWORD';"
+
+      - name: Run the server tests (with MySQL)
+        run: dart test auth_server/test/
+        env:
+          TEST_DB_HOST: 127.0.0.1
+          TEST_DB_PORT: 3306
+          TEST_DB_NAME: app_db
+          TEST_DB_USER: app_api
+          TEST_DB_PASSWORD: ${{ env.APP_API_PASSWORD }}
+          TEST_DB_SEED_USER: app_admin
+          TEST_DB_SEED_PASSWORD: ${{ env.APP_ADMIN_PASSWORD }}
