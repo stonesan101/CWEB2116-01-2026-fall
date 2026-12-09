@@ -45,16 +45,38 @@ void main() {
     expect(result.confidence, 0.87);
   });
 
-  test('does not upload without a token', () async {
-    var called = false;
-    final api = _api((_) async {
-      called = true;
-      return http.Response('', 200);
-    }, token: null);
+  // Story #48: guests can scan without logging in.
+  test('uploads without an Authorization header for a guest', () async {
+    for (final token in [null, '']) {
+      late http.Request sent;
+      final api = _api((request) async {
+        sent = request;
+        return http.Response(jsonEncode(_okBody), 200);
+      }, token: token);
 
-    await expectLater(api.identify(_jpeg),
-        throwsA(isA<IdentifyApiException>().having((e) => e.isAuthError, 'isAuthError', isTrue)));
-    expect(called, isFalse);
+      final result = await api.identify(_jpeg);
+
+      expect(sent.headers.containsKey('Authorization'), isFalse);
+      expect(result.label, 'pikachu');
+    }
+  });
+
+  test('shows the server message when guests scan too often', () async {
+    final api = _api((_) async => http.Response(
+        jsonEncode({
+          'success': false,
+          'error': {
+            'code': 'RATE_LIMITED',
+            'message': 'Too many scans. Please wait a minute, or log in to keep scanning.',
+          },
+        }),
+        429), token: null);
+
+    await expectLater(
+        api.identify(_jpeg),
+        throwsA(isA<IdentifyApiException>()
+            .having((e) => e.statusCode, 'statusCode', 429)
+            .having((e) => e.message, 'message', startsWith('Too many scans'))));
   });
 
   test('rejects bytes that are not an image before uploading', () async {

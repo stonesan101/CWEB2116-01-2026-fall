@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
 import 'spinning_poke_ball.dart';
+import '../config/app_config.dart';
 
 /// Color set for the top half of [PokemonAuthBackground].
 ///
@@ -192,8 +193,7 @@ class PokemonArtwork extends StatelessWidget {
     return Transform.flip(
       flipX: true,
       child: Image.network(
-        'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/'
-        'pokemon/other/official-artwork/$id.png',
+        '${AppConfig.pokeSpriteBaseURL}$id.png',
         width: size,
         height: size,
         fit: BoxFit.contain,

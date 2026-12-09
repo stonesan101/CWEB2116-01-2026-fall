@@ -11,7 +11,6 @@ data: **Pikachu, 93%, Pokémon Card**.
 |---|---|
 | `lib/screens/scan/result_screen.dart` | The Result screen and `ResultScreenArgs` |
 | `lib/models/scan_result.dart` | UI-safe result model and the placeholder result |
-| `lib/widgets/sign_in_required.dart` | Shared "Sign in required" view (Result and Settings) |
 | `lib/screens/home/home_screen.dart` | Start Scanning -> camera -> result, Scan Again loop |
 | `lib/app.dart` | `/result` route |
 | `test/result_screen_test.dart` | Tests T1-T8, N1-N2, S1-S2 |
@@ -23,14 +22,15 @@ data: **Pikachu, 93%, Pokémon Card**.
    ```
    flutter run
    ```
-3. Log in (the Result screen requires a signed-in user).
+3. Log in, or stay a guest (guests see results too since Story #48).
 4. Tap **Start Scanning**, allow the camera, line up a card and capture it, then
    tap **Find Card**. The Result screen opens with your photo and the
    placeholder result.
 5. Tap **Yes** / **No** to give feedback, **Scan Again** to reopen the camera,
    or **Done** / **X** to return to Home.
 
-Signed out, step 4 shows **Sign in required** instead of the result.
+Signed out, the result is shown as well. **Save to History** then asks the
+guest to log in or create an account (Story #48).
 
 ### Logging in during development
 

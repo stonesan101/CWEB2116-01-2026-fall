@@ -21,6 +21,101 @@ It has to be in that order because MySQL doesn't let you create these table gran
 
 `../database/setup/create-db-and-users.sql` prints a random password for each account, I suggest during the setup process, that they execute each line, write down the password for each account (The password is only shown once).
 
+## Connecting the API (Story #12)
+
+`auth_server` keeps accounts in the `users` table when `DB_HOST` is set. Without it, accounts stay in memory (a restart wipes them), so the server and its tests still run without MySQL.
+
+1. Set up the database as above and copy the **app_api** password.
+2. Copy `../database/for-the-server/.env example file` to `auth_server/.env` (git-ignored) and fill in the password. Environment variables with the same names override the file.
+
+| Setting | Default | Notes |
+| --- | --- | --- |
+| DB_HOST | (none) | Turns MySQL on. Empty means in memory. |
+| DB_PORT | 3306 | |
+| DB_NAME | app_db | |
+| DB_USER | (required) | Use **app_api**, never root. |
+| DB_PASSWORD | (required) | Never printed or logged. |
+| DB_SECURE | true | TLS to MySQL. MySQL 8 needs it (or RSA) for its default login method. |
+| UPLOAD_DIR | (required) | Where scanned photos are kept. See [Saving scans](#saving-scans-story-55). |
+
+3. Start the server: `dart run auth_server/bin/server.dart`. It prints `Users: MySQL app_api@host:port/app_db`, or stops with `Could not connect to MySQL` and exit code 1 when it can't connect. The password is never in the message.
+
+What the API does with the `users` table:
+
+| Action | Route | SQL (always `?` placeholders) |
+| --- | --- | --- |
+| Insert | `POST /register` | `INSERT INTO users (email, password_hash, display_name)`. Only the bcrypt hash is stored. Email at most 255 and name at most 100 characters, otherwise 400. A duplicate email is 409. |
+| Read | `POST /login`, `GET /admin` | `SELECT password_hash / display_name / role`. Admin comes from the `role` column. (`ADMIN_EMAILS` is only used by the in-memory store.) |
+| Update | `PATCH /api/account` `{"name"}` | `UPDATE users SET display_name`. Needs a valid token. 1 to 100 characters. |
+| Delete | `DELETE /api/account` `{"password"}` | `DELETE FROM users`. Needs a valid token and the password again. Their scans and feedback go with it (`ON DELETE CASCADE`). |
+
+Emails are stored trimmed and in lowercase. Each request opens a short-lived connection with a 5 second limit, so a database restart is picked up without restarting the server. If MySQL is down, requests get `503 {"error":"Service unavailable"}` and only the server log has the details.
+
+### Testing against a database
+
+The MySQL tests in `auth_server/test/mysql_user_store_test.dart` and `account_test.dart` run only when these are set, and are skipped otherwise. Use a throwaway database (for example a Docker `mysql:8.4` container set up with the three scripts above), never one with real data.
+
+```powershell
+$env:TEST_DB_HOST = "127.0.0.1"; $env:TEST_DB_PORT = "3307"; $env:TEST_DB_NAME = "app_db"
+$env:TEST_DB_USER = "app_api"; $env:TEST_DB_PASSWORD = "<app_api password>"
+$env:TEST_DB_ADMIN_EMAIL = "<a user you set to role admin as root>"   # optional
+$env:TEST_DB_SEED_USER = "app_admin"; $env:TEST_DB_SEED_PASSWORD = "<app_admin password>"   # scan and seed tests
+dart test auth_server/test
+```
+
+## Saving scans (Story #55)
+
+### Seeding cards and the model version
+
+A prediction points at a card in `objects` and at the active row in `model_versions`, so seed both before the first scan. `auth_server/bin/seed_cards.dart` reads the model's `labels.json`, `matcher.json` and `training_results.json`, looks every card up in TCGdex, and writes them as **app_admin** (app_api may not change cards).
+
+```powershell
+$env:DB_HOST = "127.0.0.1"; $env:SEED_DB_PASSWORD = "<app_admin password>"
+dart run auth_server/bin/seed_cards.dart --model-dir C:\ml-artifacts\models\card-matcher-v0.3.0 --results C:\ml-artifacts\results\card-matcher-v0.3.0\training_results.json
+```
+
+- It is safe to run again: cards are matched on `label` and model versions on `name` and `version`, then updated. Everything is one transaction, so a failure changes nothing.
+- `objects`: `label` is the TCGdex card id, `display_name` the card name, `category` the set name, and `attributes` has `setId`, `number`, `rarity` and `imageUrl`.
+- `model_versions`: `card-matcher-v0.3.0` is stored as name `card-matcher` and version `v0.3.0`. `confidence_threshold` is the model's threshold, `accuracy` its real-photo test accuracy (`test_top1`), and `metrics` the other results. It becomes the only active version.
+- `SEED_DB_USER` (default `app_admin`) and `CARD_API_BASE_URL` (default TCGdex) can be changed.
+
+### UPLOAD_DIR
+
+Photos are kept in the folder named by `UPLOAD_DIR`, under a random name the server makes up. The name sent by the app is ignored. `image_path` holds only that name, so the folder can be moved. The folder is created when missing. The server refuses to start when `DB_HOST` is set and `UPLOAD_DIR` isn't set, isn't writable, or is inside a Git working tree. The server never serves this folder as static files.
+
+### What is stored
+
+For a signed-in user, `POST /api/identify` stores the photo, one `scans` row and one `predictions` row, and adds `scanId` to `data` in its response. The user is found from the email in the token. A user id sent by the app is ignored.
+
+| Scan | Stored | `scanId` |
+| --- | --- | --- |
+| Card recognised | Photo, `scans` (`completed`), `predictions` linked to the card and the active model version | the new id |
+| Card unknown | Photo and `scans` (`completed`), no prediction, so history can show "Not recognised" | the new id |
+| Card matcher failed (503) | Choice: nothing is saved, no row and no photo | none, the request fails |
+| Guest | Nothing | `null` |
+| Database or folder problem, the card isn't in `objects`, or no model version is active | Nothing. The card is still returned and the server logs why | `null` |
+| No `DB_HOST` | Nothing | `null` |
+
+## Scan history (Story #56)
+
+A signed-in user's saved scans. Every route needs `Authorization: Bearer <jwt>`, and the user is always found from the email in the token.
+
+| Route | Answer |
+| --- | --- |
+| `GET /api/history?limit=20&before=<cursor>` | `{"scans": [...], "next": "<cursor>" or null}`, newest first. `limit` is 1 to 50 (default 20). Send `next` as `before` to get the next page. |
+| `GET /api/history/{id}` | One scan: `id`, `cardName`, `set`, `number`, `confidence`, `feedback` (`correct`, `incorrect` or null), `createdAt` (UTC). An unrecognised card has null card fields. |
+| `GET /api/history/{id}/image` | The photo with its content type, never cached by others |
+| `DELETE /api/history/{id}` | 204. Deletes the scan, its prediction and feedback, and then its photo. A photo that can't be deleted is written to the server log. |
+
+| Status | When |
+| --- | --- |
+| 400 | `limit` or `before` is not valid |
+| 401 | No token, or an invalid or expired one |
+| 404 | The scan doesn't exist or belongs to someone else (the same answer), or its photo is gone |
+| 503 | The database is down, or the server runs without `DB_HOST` |
+
+Scans come from the `scan_history` view. The set and number come from the card of the view's prediction.
+
 ## Security
 
 ### Credentials in .env

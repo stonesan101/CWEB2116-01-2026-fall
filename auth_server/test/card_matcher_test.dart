@@ -228,11 +228,13 @@ void main() {
       }
     });
 
-    test('no token is rejected before the service is called', () async {
+    // Guests may scan with no token (Story #48), but a bad token never
+    // reaches the service.
+    test('an invalid token is rejected before the service is called', () async {
       final matcher =
           FakeMatcher((_) async => http.Response(jsonEncode(_knownBody), 200));
       final (status, _) =
-          await _identifyWith(matcher, request: await _upload(token: ''));
+          await _identifyWith(matcher, request: await _upload(token: 'not-a-jwt'));
       expect(status, 401);
       expect(matcher.requests, isEmpty);
     });
