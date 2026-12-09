@@ -10,10 +10,12 @@ Expected layout under data_root:
 2. Clean: apply EXIF orientation, drop ALL metadata (EXIF/GPS), RGB JPEG q92,
    longest side <= 1024 px. Corrupt, duplicate (SHA-256) and too-small
    (shorter side < 224 px) photos are rejected and listed in photos_report.csv.
-3. Split by card into val and test with a fixed seed, so no card is in both.
-   Real photos are only for measuring the model, never for training:
-     photos_clean/val/<card_id>/...   photos_clean/test/<card_id>/...
-     val.csv, test.csv (path, card_id) and splits.csv (card_id, split)
+3. Split by card into val and test with a fixed seed, so no card is in both. Each set is split
+   on its own, so photos of a new set don't move the cards of another one (#73).
+   Real photos are only for measuring the model, never for training, except those of the cards
+   in photos.train_cards (#73): all their photos go to train, and none to val or test.
+     photos_clean/val/<card_id>/...   photos_clean/test/<card_id>/...   photos_clean/train/<card_id>/...
+     val.csv, test.csv, train_photos.csv (path, card_id) and splits.csv (card_id, split)
 """
 import argparse
 import csv
@@ -54,7 +56,21 @@ def _validate(photos_dir, known_ids):
     return errors, files
 
 
+MIN_PHOTOS_PER_CARD = 3  # the target in docs/DATASET.md; reported, not enforced
+
+
+def _set_of(card_id):
+    return card_id.rsplit("-", 1)[0]
+
+
 def _split(card_ids, val_ratio, seed):
+    splits = {}
+    for set_id in sorted({_set_of(c) for c in card_ids}):
+        splits.update(_split_one_set([c for c in card_ids if _set_of(c) == set_id], val_ratio, seed))
+    return splits
+
+
+def _split_one_set(card_ids, val_ratio, seed):
     ids = sorted(card_ids)
     random.Random(seed).shuffle(ids)
     n_val = round(len(ids) * val_ratio)
@@ -63,18 +79,30 @@ def _split(card_ids, val_ratio, seed):
     return {cid: ("val" if i < n_val else "test") for i, cid in enumerate(ids)}
 
 
-def check_photos(data_root, val_ratio=0.5, seed=42, min_side=224, max_side=1024):
+def _by_set(kept_by_card):
+    """Per set: cards, photos, people and phones (from the file names), and cards still short of photos."""
+    report = {}
+    for set_id in sorted({_set_of(c) for c in kept_by_card}):
+        cards = {c: items for c, items in kept_by_card.items() if _set_of(c) == set_id}
+        people, phones = zip(*(p.stem.lower().split("_")[:2] for items in cards.values() for p, _, _ in items))
+        report[set_id] = {"cards": len(cards), "photos": sum(len(v) for v in cards.values()),
+                          "people": len(set(people)), "phones": len(set(phones)),
+                          "cards_under_3_photos": sorted(c for c, v in cards.items()
+                                                         if len(v) < MIN_PHOTOS_PER_CARD)}
+    return report
+
+
+def check_photos(data_root, val_ratio=0.5, seed=42, min_side=224, max_side=1024, train_cards=()):
     root = Path(data_root)
     photos_dir = root / "photos"
     if not photos_dir.is_dir():
         return {"errors": [f"no photos found in {photos_dir}"], "kept": 0, "rejected": 0, "splits": {}}
-    errors, files = _validate(photos_dir, _manifest_ids(root))
+    known_ids = _manifest_ids(root)
+    errors, files = _validate(photos_dir, known_ids)
+    errors += [f"train_cards: {c} is not in manifest.csv" for c in train_cards if c not in known_ids]
     if errors:
         return {"errors": errors, "kept": 0, "rejected": 0, "splits": {}}
 
-    out_root = root / "photos_clean"
-    if out_root.exists():
-        shutil.rmtree(out_root)
     rows, seen, kept_by_card = [], {}, {}
     for p in files:
         card_id, rel = p.parent.name, f"{p.parent.name}/{p.name}"
@@ -100,8 +128,16 @@ def check_photos(data_root, val_ratio=0.5, seed=42, min_side=224, max_side=1024)
             im = im.resize((round(w * s), round(h * s)), Image.LANCZOS)
         kept_by_card.setdefault(card_id, []).append((p, im, rel))
 
-    splits = _split(kept_by_card, val_ratio, seed)
-    split_rows = {"val": [], "test": []}
+    errors = [f"train_cards: {c} has no usable photo" for c in train_cards if c not in kept_by_card]
+    if errors:
+        return {"errors": errors, "kept": 0, "rejected": 0, "splits": {}}
+
+    out_root = root / "photos_clean"
+    if out_root.exists():
+        shutil.rmtree(out_root)
+    # Split first, then move the training cards out, so listing a card moves no other card.
+    splits = {**_split(kept_by_card, val_ratio, seed), **{c: "train" for c in train_cards}}
+    split_rows = {"val": [], "test": [], "train": []}
     for card_id, items in sorted(kept_by_card.items()):
         for p, im, rel in items:
             split = splits[card_id]
@@ -111,7 +147,8 @@ def check_photos(data_root, val_ratio=0.5, seed=42, min_side=224, max_side=1024)
             rows.append([rel, card_id, "kept", split])
             split_rows[split].append([out.relative_to(root).as_posix(), card_id])
     for split, items in split_rows.items():
-        with open(root / f"{split}.csv", "w", newline="", encoding="utf-8") as f:
+        name = "train_photos" if split == "train" else split  # train.csv belongs to augment.py
+        with open(root / f"{name}.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f, lineterminator="\n")
             w.writerow(["path", "card_id"])
             w.writerows(items)
@@ -129,7 +166,8 @@ def check_photos(data_root, val_ratio=0.5, seed=42, min_side=224, max_side=1024)
         w.writerows(sorted(splits.items()))
 
     kept = sum(len(v) for v in kept_by_card.values())
-    return {"errors": [], "kept": kept, "rejected": len(rows) - kept, "splits": splits}
+    return {"errors": [], "kept": kept, "rejected": len(rows) - kept, "splits": splits,
+            "by_set": _by_set(kept_by_card)}
 
 
 def main(argv=None):
@@ -141,15 +179,22 @@ def main(argv=None):
     cfg = load_config(a.config, a.data_root)
     opts = cfg.get("photos", {})
     result = check_photos(cfg["data_root"], opts.get("val_ratio", 0.5), opts.get("seed", 42),
-                          opts.get("min_side", 224), opts.get("max_side", 1024))
+                          opts.get("min_side", 224), opts.get("max_side", 1024),
+                          opts.get("train_cards") or [])
     if result["errors"]:
         print("Photo check failed; nothing was written:", file=sys.stderr)
         for e in result["errors"]:
             print(f"  {e}", file=sys.stderr)
         return 1
-    counts = {s: sum(1 for v in result["splits"].values() if v == s) for s in ("val", "test")}
+    counts = {s: sum(1 for v in result["splits"].values() if v == s) for s in ("val", "test", "train")}
     print(f"Kept {result['kept']} photos, rejected {result['rejected']} (see photos_report.csv)")
     print(f"Cards in val: {counts['val']}, in test: {counts['test']} (see splits.csv)")
+    if counts["train"]:
+        print(f"Cards in train: {counts['train']} (train_photos.csv)")
+    for set_id, s in result["by_set"].items():
+        print(f"{set_id}: {s['cards']} cards, {s['photos']} photos, {s['people']} people, {s['phones']} phones")
+        if s["cards_under_3_photos"]:
+            print(f"  fewer than {MIN_PHOTOS_PER_CARD} photos: {', '.join(s['cards_under_3_photos'])}")
     return 0
 
 
