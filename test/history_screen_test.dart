@@ -68,12 +68,35 @@ class FakeHistoryRepository implements ScanHistoryRepository {
   bool cleared = false;
 
   @override
-  Future<List<ScanHistoryEntry>> fetchHistory() async {
+  Future<ScanHistoryPage> fetchHistory({String? before}) async {
     final response = responses[fetchCount.clamp(0, responses.length - 1)];
     fetchCount++;
     if (gate != null) await gate!.future;
-    if (response is List<ScanHistoryEntry>) return List.of(response);
+    if (response is List<ScanHistoryEntry>) {
+      return ScanHistoryPage(
+        List.of(response)..sort((a, b) => b.scannedAt.compareTo(a.scannedAt)),
+      );
+    }
     throw response;
+  }
+
+  @override
+  Future<Uint8List?> fetchThumbnail(ScanHistoryEntry e) async => e.thumbnail;
+
+  final saved = <ScanResult>[];
+
+  @override
+  Future<ScanHistoryEntry> saveScan(
+    ScanResult result, {
+    Uint8List? thumbnail,
+  }) async {
+    saved.add(result);
+    return ScanHistoryEntry(
+      id: 'saved-${saved.length}',
+      result: result,
+      scannedAt: DateTime(2026, 11, 28),
+      thumbnail: thumbnail,
+    );
   }
 
   @override
@@ -364,14 +387,23 @@ void main() {
     expect(find.text('Pikachu'), findsOneWidget);
   });
 
-  testWidgets('S1 only a signed-in user sees history', (tester) async {
+  // Story #48: guests can open History, but never see anyone's scans.
+  testWidgets('S1 guests see a guest view, not history', (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
     final repo = FakeHistoryRepository([sample]);
     await openHistory(tester, repository: repo);
 
-    expect(find.text('Sign in required'), findsOneWidget);
+    expect(find.text('Save your scans'), findsOneWidget);
+    expect(find.text('Start Scanning'), findsOneWidget);
+    expect(find.text('Log in'), findsOneWidget);
+    expect(find.text('Create account'), findsOneWidget);
+    expect(find.text('Sign in required'), findsNothing);
     expect(find.text('Pikachu'), findsNothing);
     expect(repo.fetchCount, 0, reason: 'history is not even requested');
+
+    await tester.tap(find.text('Log in'));
+    await settle(tester);
+    expect(find.byType(LoginScreen), findsOneWidget);
   });
 
   testWidgets('S2 history is cleared on log-out', (tester) async {
@@ -442,6 +474,14 @@ void main() {
       expect(image.image, isNot(isA<NetworkImage>()));
     }
     // The photo thumbnail is the bytes the repository fetched.
-    expect(images.any((i) => i.image is MemoryImage), isTrue);
+    expect(
+      images.any(
+        (i) => switch (i.image) {
+          ResizeImage(:final imageProvider) => imageProvider is MemoryImage,
+          _ => false,
+        },
+      ),
+      isTrue,
+    );
   });
 }

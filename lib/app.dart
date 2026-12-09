@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
-
+import 'services/health_api.dart';
 import 'app_routes.dart';
 import 'models/app_preferences.dart';
 import 'models/user_session.dart';
+import 'services/api_scan_history_repository.dart';
 import 'services/scan_history_repository.dart';
 import 'theme/app_theme.dart';
 import 'screens/auth/auth_service.dart';
@@ -16,6 +17,7 @@ import 'screens/auth/register_screen.dart';
 import 'services/card_details_api.dart';
 import 'services/identify_api.dart';
 import 'services/random_pokemon_api.dart';
+import 'config/app_config.dart';
 
 class ObjectScannerApp extends StatelessWidget {
   ObjectScannerApp({
@@ -25,13 +27,19 @@ class ObjectScannerApp extends StatelessWidget {
     AppPreferences? preferences,
     ScanHistoryRepository? historyRepository,
     CardDetailsLoader? cardDetailsLoader,
+    HealthChecker? healthChecker,
   }) : this._(key, HttpAuthService(baseUrl: baseUrl), baseUrl, session,
             preferences ?? AppPreferences(), historyRepository,
-            cardDetailsLoader);
+            cardDetailsLoader, healthChecker);
 
   ObjectScannerApp._(Key? key, this._auth, String baseUrl, this.session,
-      this._preferences, this._historyOverride, CardDetailsLoader? cardDetails)
-      : _cardDetails = cardDetails ?? CardDetailsApi().fetch,
+      this._preferences, this._historyOverride, CardDetailsLoader? cardDetails,
+      HealthChecker? healthChecker) // NEW
+      : _cardDetails = cardDetails ??
+            CardDetailsApi(baseUrl: Uri.parse(AppConfig.tcgDexBaseUrl)).fetch,
+        _healthChecker = healthChecker ?? // NEW
+            HealthApi(baseUrl: Uri.parse(baseUrl)).check, // NEW
+        _baseUrl = Uri.parse(baseUrl),
         _identifyApi = IdentifyApi(
           baseUrl: Uri.parse(baseUrl),
           tokenProvider: _auth.getToken,
@@ -39,7 +47,9 @@ class ObjectScannerApp extends StatelessWidget {
         super(key: key);
 
   final AuthService _auth;
+  final Uri _baseUrl;
   final IdentifyApi _identifyApi;
+  final HealthChecker _healthChecker;
 
   /// Looks up the matched card on TCGdex for the Result screen (Story #53).
   final CardDetailsLoader _cardDetails;
@@ -48,10 +58,15 @@ class ObjectScannerApp extends StatelessWidget {
   /// Saved preferences loaded in main(); in-memory defaults when not given.
   final AppPreferences _preferences;
 
-  /// Past scans; mock data until the history API exists.
+  /// The user's past scans on the server (Story #56).
   final ScanHistoryRepository? _historyOverride;
   late final ScanHistoryRepository _history =
-      _historyOverride ?? MockScanHistoryRepository(authService: _auth);
+      _historyOverride ??
+      ApiScanHistoryRepository(
+        baseUrl: _baseUrl,
+        tokenProvider: _auth.getToken,
+        identifyApi: _identifyApi,
+      );
   final UserSession session;
 
   @override
@@ -60,20 +75,44 @@ class ObjectScannerApp extends StatelessWidget {
       title: 'Poki App',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
+      navigatorObservers: [appRouteObserver],
       home: MainShell(
         authService: _auth,
         session: session,
         preferences: _preferences,
         historyRepository: _history,
+        healthChecker: _healthChecker,
       ),
       routes: {
-        AppRoutes.login: (context) => LoginScreen(
-              authService: _auth,
-              onLoginSuccess: () => Navigator.of(context)
-                  .pushNamedAndRemoveUntil(AppRoutes.home, (route) => false),
-              onRegisterTap: () =>
-                  Navigator.of(context).pushNamed(AppRoutes.register),
-            ),
+        AppRoutes.login: (context) {
+          final args = ModalRoute.of(context)?.settings.arguments;
+          final returnOnSuccess =
+              args is LoginRouteArgs && args.returnOnSuccess;
+          return LoginScreen(
+            authService: _auth,
+            onLoginSuccess: () {
+              final navigator = Navigator.of(context);
+              if (returnOnSuccess) {
+                navigator.pop(true);
+              } else {
+                navigator.pushNamedAndRemoveUntil(
+                    AppRoutes.home, (route) => false);
+              }
+            },
+            onRegisterTap: () =>
+                Navigator.of(context).pushNamed(AppRoutes.register),
+            // Guests can use the whole app (Story #48).
+            onContinueAsGuest: () {
+              final navigator = Navigator.of(context);
+              if (navigator.canPop()) {
+                navigator.pop(false);
+              } else {
+                navigator.pushNamedAndRemoveUntil(
+                    AppRoutes.home, (route) => false);
+              }
+            },
+          );
+        },
         AppRoutes.register: (context) => RegisterScreen(
               authService: _auth,
               onRegisterSuccess: () {
@@ -82,7 +121,7 @@ class ObjectScannerApp extends StatelessWidget {
                     content: Text('Account created. Please log in.'),
                   ),
                 );
-                Navigator.of(context).pop();
+                Navigator.of(context).pop(true);
               },
               onLoginTap: () => Navigator.of(context).pop(),
             ),
@@ -91,6 +130,7 @@ class ObjectScannerApp extends StatelessWidget {
               session: session,
               preferences: _preferences,
               historyRepository: _history,
+              healthChecker: _healthChecker,
             ),
         AppRoutes.scan: (_) => ScanScreen(
               identifyApi: _identifyApi,
@@ -106,6 +146,8 @@ class ObjectScannerApp extends StatelessWidget {
             imageBytes: resultArgs.imageBytes,
             result: resultArgs.result,
             loadCardDetails: _cardDetails,
+            historyRepository: resultArgs.canSave ? _history : null,
+            saved: resultArgs.saved,
           );
         },
       },

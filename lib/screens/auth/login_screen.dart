@@ -9,12 +9,16 @@ class LoginScreen extends StatefulWidget {
     required this.authService,
     required this.onLoginSuccess,
     required this.onRegisterTap,
+    this.onContinueAsGuest,
     this.title = 'Log in',
   });
 
   final AuthService authService;
   final VoidCallback onLoginSuccess;
   final VoidCallback onRegisterTap;
+
+  /// Leaves Login without an account; hidden when null.
+  final VoidCallback? onContinueAsGuest;
   final String title;
 
   @override
@@ -169,6 +173,11 @@ class _LoginScreenState extends State<LoginScreen> {
               onPressed: _isLoading ? null : widget.onRegisterTap,
               child: const Text('Create an account'),
             ),
+            if (widget.onContinueAsGuest != null)
+              TextButton(
+                onPressed: _isLoading ? null : widget.onContinueAsGuest,
+                child: const Text('Continue as guest'),
+              ),
           ],
         ),
       ),
