@@ -44,6 +44,116 @@ have changed since, it stops and says which; put them back, or pass `--fresh` to
 bump `model_version` and re-run `train_matcher.py`. It picks up `val.csv` / `test.csv` automatically, and the results
 switch from `"eval_source": "synthetic"` to `"real_photos"`.
 
+## Two sets: Mega Evolution (Story #73)
+`config/dataset.yaml` lists `sv03.5` (Scarlet & Violet 151) and `me01` (Mega Evolution, printed "MEG EN"). Results are
+also given per set (`*_by_set`), with the images matched to a card from the other set (`*_cross_set_*`) and the cards
+whose name is in both sets (`*_same_name_cards`). `eval_source_by_set` says which sets have real photos.
+
+### Completion report: card-matcher-v0.4.0 (2026-11-30), Mega Evolution added
+| | v0.3.0, sv03.5 | **v0.4.0, sv03.5** | **v0.4.0, me01** |
+|---|---|---|---|
+| Real photos, val / test top-1 | 15/15 / 15/15 | **15/15 / 15/15** | **19/19 / 11/11** (added after training, see below) |
+| Stress images | 1,035 | 1,035 (the same files) | 940 |
+| Stress top-1 / top-5 | 0.999 / 1.000 | **0.999 / 1.000** | **1.000 / 1.000** (synthetic-only) |
+| Stress: right card but "unknown" | 0.29% | 0.48% (5 images, was 3) | 0.21% (2 images) |
+| Stress: wrong card accepted | 0.0% | **0.0%** | **0.0%** |
+| Cards below 100% on the stress set | Snorlax `sv03.5-143`, 4/5 | Nidoran♀ `sv03.5-029`, 4/5, once taken for `sv03.5-030` (rejected) | none |
+
+Cross-set confusions: **0 of 1,975** stress images were matched to a card from the other set, so none were accepted and
+there are no confused pairs. All 16 names found in both sets (Bulbasaur, Ivysaur, Exeggcute, Exeggutor, Tangela, Vulpix,
+Magnemite, Magneton, Abra, Kadabra, Sandshrew, Sandslash, Onix, Spearow, Fearow, Switch) score 100% on every card.
+
+| Field | Value |
+|---|---|
+| Dataset | tcgdex-ref-v2, sv03.5 207 + me01 188 = 395 cards, 0 skipped (manifest `6d12d2b6…9486f`) |
+| Training images | 8,295 (395 reference + 7,900 phone-v2, seed 42); stress 1,975 (seed 1049, intensity 1.25) |
+| Model | ResNet-18, ImageNet weights, fine-tuned 8 epochs (last epoch loss 0.047, accuracy 0.997) |
+| Unknown threshold | 0.863 (val margin, 15 sv03.5 photos) |
+| Run time | 4,455 s on the clock, CPU (Ryzen 7 7840HS). The laptop slept for about 28 minutes of that (lid closed), so about 47 minutes awake |
+| Peak memory | 3,538 MB (of 32 GB) |
+| Model SHA-256 | `00202a57…e0c57` |
+| Location | `C:\ml-artifacts\models\card-matcher-v0.4.0\`, results in `C:\ml-artifacts\results\card-matcher-v0.4.0\` |
+| Known limitations | 169 of the 188 me01 cards are still a **synthetic-only** estimate; the other 19 have 30 photos from one person and phone (see `docs/DATASET.md`). The threshold was picked without any me01 photo. The stress copies come from the same generator and source images as the training copies, so they say little about holo shine or sleeves. The set code in the corner can't be read at 224×224: a reprint with the same art from a set that isn't indexed can be accepted as the wrong card. |
+
+### First real Mega Evolution photos (2026-11-30), scored with v0.4.0 as it is
+30 photos of 19 physical cards, never trained on. `training_results.json` of v0.4.0 still says `synthetic` for me01,
+because the photos came after that run.
+
+| me01 photos | Right card | Right card but "unknown" | Wrong card accepted |
+|---|---|---|---|
+| val (10 cards, 19 photos) | 19/19 | 1 (Marshadow 080, score 0.846) | 0 |
+| test (9 cards, 11 photos) | 11/11 | 1 (Shedinja 061, score 0.804) | 0 |
+| **All** | **30/30** | **2** (both in flash glare) | **0** |
+
+The sv03.5 photos are unchanged: 15/15 and 15/15, none unknown. Basic Fighting Energy (not in the index), 2 photos: both
+"unknown" (0.707 and 0.761).
+
+**Threshold kept at 0.863.** The margin rule on the 34 val photos of both sets would give 0.824. Measured with v0.4.0:
+
+| | 0.863 (kept) | 0.824 |
+|---|---|---|
+| me01 val / test photos shown as "unknown" | 1 of 19 / 1 of 11 | 0 of 19 / 1 of 11 |
+| Stress: right card but "unknown" | 7 of 1,975 | 1 of 1,975 |
+| Stress: wrong card accepted | 0 | 1 (Nidoran♀ as `sv03.5-030`) |
+| Stress, the photo's own card taken out of the index: another card accepted | 0 | 12 of 1,975 (0.6%) |
+
+A retake costs less than showing the wrong card, and 0.824 rescues no test photo, so it isn't worth it on this data.
+Note that re-running `train_matcher.py` now would pick a threshold from both sets' val photos.
+
+### Completion report: card-matcher-v0.5.0 (2026-11-30), trained on the photos of 5 cards: not recommended
+Same data, seed, epochs and synthetic images as v0.4.0, plus 21 real photos (both phones) of Chi-Yu 031, Corphish 033,
+Frosmoth 043, Raikou 048 and Xerneas 064. Scored on the same held-out photos (14 me01 cards, 46 photos; 30 sv03.5 photos)
+and the same stress set. **v0.4.0 stays the demo model.**
+
+| At each model's own cut-off | v0.4.0 (0.863) | v0.5.0 (0.825) |
+|---|---|---|
+| me01 val (20): right / right and accepted / wrong accepted | 18 / 13 / 0 | 18 / 16 / **1** |
+| me01 test (26): right / right and accepted / wrong accepted | **26** / 15 / 0 | 24 / **20** / 0 |
+| sv03.5 val and test (15 + 15): right and accepted | 15 + 15 | 15 + 15 |
+| Stress (1,975): right / "unknown" / wrong accepted | 1,974 / 7 / 0 | 1,974 / 1 / **1** |
+
+At the **same** cut-off, the models accept about the same number of photos, so the gain comes from the cut-off, not from
+the training photos:
+
+| me01, right and accepted (wrong accepted) | v0.4.0 | v0.5.0 |
+|---|---|---|
+| cut-off 0.863: val (20) / test (26) | 13 (0) / 15 (0) | 14 (**1**) / 16 (0) |
+| cut-off 0.825: val (20) / test (26) | 16 (1) / **21** (0) | 16 (1) / 20 (0) |
+| Average score of the right card, val / test | 0.840 / 0.872 | 0.846 / 0.877 |
+
+- **New errors in v0.5.0:** two test photos that v0.4.0 got right, one Kirlia taken for Xerneas 064 (a training card) at
+  0.810 and one Shedinja taken for Alakazam 056 at 0.739. Both were rejected. One wrong card is accepted in val: Lt. Surge's
+  Bargain as Daisy's Help `sv03.5-158`, at 0.879 (v0.4.0 scores it 0.842, also wrong, and rejects it).
+- **Marshadow and Shedinja** ("unknown" in v0.4.0): Marshadow's es_002 is accepted now (0.846 → 0.900), but both EV photos of
+  Marshadow are lower (0.756 → 0.717, 0.836 → 0.803). Shedinja's es_002 goes from 0.804 to 0.849 (accepted at 0.825), one
+  EV photo improves (0.771 → 0.793) and the other becomes wrong.
+- Its cut-off uses the percentile rule, because one wrong val match scores above some right ones.
+- Own card taken out of the index on the stress set: 9 of 1,975 images accepted as another card at 0.825 (v0.4.0: 0 at 0.863,
+  10 at 0.825).
+- Both models call all 4 Basic Fighting Energy photos "unknown".
+
+**What would help more: cropping to the card.** The matcher shrinks the whole photo to 224×224, so a small card loses its
+detail. EV's 26 held-out photos, cropped to the middle of the frame (a diagnostic on val and test, nothing shipped), at each
+model's own cut-off, right and accepted (wrong accepted):
+
+| Middle of the photo used | v0.4.0 (0.863) | v0.5.0 (0.825) |
+|---|---|---|
+| 100% (as now) | 10 (0) | 16 (1) |
+| 80% | 19 (0) | 26 (0) |
+| 65% | 24 (0) | 26 (0) |
+| 50% | 24 (0) | 26 (0) |
+
+Sideways photos: EV's two sideways Xerneas photos match the wrong card in v0.4.0 (rejected). Turned upright they match at
+0.804 and 0.839. Xerneas is a training card, so v0.5.0 can't be tested on them.
+
+| Field | Value |
+|---|---|
+| Training images | 8,316 (v0.4.0's 8,295 + 21 real photos), 8 epochs, seed 42 |
+| Run time / Peak memory | 3,105 s, CPU (8 threads) / 3,496 MB |
+| Model SHA-256 | `ec595067…9cf3c1` |
+| Location | `C:/ml-artifacts/models/card-matcher-v0.5.0/`, results in `C:/ml-artifacts/results/card-matcher-v0.5.0/` |
+| Known limitations | 46 held-out me01 photos, all in plastic holders, from two phones. Differences of one or two photos aren't proof. The test photos have now been looked at to compare models, so a later choice should use new photos. |
+
 ## Recognising every card (Story #49)
 Real photos only cover the cards someone photographed. `augment.py` now has a `phone-v2` profile (cut-off edges, motion
 blur, sensor noise, shadows, warm/cool casts, screen moiré, low-res resampling) and makes 20 copies per card.

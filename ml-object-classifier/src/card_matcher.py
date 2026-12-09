@@ -26,7 +26,8 @@ from torchvision import models, transforms
 log = logging.getLogger(__name__)
 MEAN, STD = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]
 AUG_RE = re.compile(r"_aug(\d+)\.\w+$")
-# Real phone photos and the #49 stress set are only ever evaluated on, never trained on.
+# Real phone photos and the #49 stress set are only ever evaluated on, never trained on. The one
+# exception (#73) is train_photos.csv: photos under photos_clean/train/ of explicitly listed cards.
 NEVER_TRAIN = ("photos", "photos_clean", "stress")
 
 
@@ -42,6 +43,7 @@ class CardDataset:
     manifest_sha256: str
     stress: list = field(default_factory=list)  # [(path, card id)] from stress.csv (#49), never trained on
     augment: dict = field(default_factory=dict)  # augment.json: profile, variants_per_card, seed
+    train_photos: int = 0  # real photos in train, from train_photos.csv (#73)
 
 
 def _read_split(root, split, names, required):
@@ -96,8 +98,29 @@ def _check_no_eval_images_in_train(root, train, others):
             raise DatasetError(f"train.csv line {line}: {rel} is also in {elsewhere[path.resolve()]}.csv")
 
 
-def load_dataset(data_root):
-    """Read and check manifest.csv and train/val/test.csv from the #17 data root."""
+def _check_train_photos(root, rows, allowed_cards, held_out):
+    """Real photos may be trained on only for the listed cards, and those cards are never held out (#73)."""
+    held = {card_id: split for split, split_rows in held_out.items() for path, card_id in split_rows}
+    for line, (path, card_id) in enumerate(rows, start=2):
+        rel = path.relative_to(root).as_posix()
+        if card_id not in allowed_cards:
+            raise DatasetError(f"train_photos.csv line {line}: {card_id} is not in train_photo_cards; its photos "
+                               "are only for evaluation, never training")
+        if path.resolve().parent != (root / "photos_clean" / "train" / card_id).resolve():
+            raise DatasetError(f"train_photos.csv line {line}: {rel} is not under photos_clean/train/{card_id}/")
+        if card_id in held:
+            raise DatasetError(f"train_photos.csv line {line}: {card_id} is also in {held[card_id]}.csv")
+    for card_id in allowed_cards:
+        if card_id not in {c for _, c in rows}:
+            raise DatasetError(f"train_photo_cards: {card_id} has no photos in train_photos.csv; list it under "
+                               "photos.train_cards in dataset.yaml and run check_photos.py")
+
+
+def load_dataset(data_root, train_photo_cards=()):
+    """Read and check manifest.csv and train/val/test.csv from the #17 data root.
+
+    train_photo_cards: the only cards whose real photos (train_photos.csv) may be trained on (#73).
+    """
     root = Path(data_root)
     manifest = root / "manifest.csv"
     if not manifest.exists():
@@ -110,6 +133,9 @@ def load_dataset(data_root):
     test = _read_split(root, "test", names, required=False)
     stress = _read_split(root, "stress", names, required=False)
     _check_no_eval_images_in_train(root, train, {"val": val, "test": test, "stress": stress})
+    train_photos = _read_split(root, "train_photos", names, required=False)
+    _check_train_photos(root, train_photos, list(train_photo_cards), {"val": val, "test": test})
+    train = train + train_photos
 
     # No real photos yet: hold out augmented variants so there is still something to measure.
     eval_source = "real_photos"
@@ -125,7 +151,7 @@ def load_dataset(data_root):
     aug_file = root / "augment.json"
     augment = json.loads(aug_file.read_text(encoding="utf-8")) if aug_file.exists() else {}
     return CardDataset({"train": train, "val": val, "test": test}, names, eval_source,
-                       hashlib.sha256(manifest.read_bytes()).hexdigest(), stress, augment)
+                       hashlib.sha256(manifest.read_bytes()).hexdigest(), stress, augment, len(train_photos))
 
 
 def build_backbone(architecture="resnet18", pretrained=True):
@@ -298,8 +324,8 @@ def evaluate(index, queries, labels, k=5):
     """Top-1 / top-k accuracy, the misses, the top-1 scores of correct matches,
     and the best score any wrong card reached for each query."""
     results = index.search(queries, k)
-    top1 = topk = 0
-    misses, correct_scores, wrong_scores = [], [], []
+    top1 = 0
+    misses, correct_scores, wrong_scores, topk_hits = [], [], [], []
     for label, ranked in zip(labels, results):
         best, score = ranked[0]
         wrong_scores.append(next((s for c, s in ranked if c != label), 0.0))
@@ -308,11 +334,61 @@ def evaluate(index, queries, labels, k=5):
             correct_scores.append(score)
         else:
             misses.append({"card_id": label, "predicted": best})
-        topk += label in [c for c, _ in ranked]
+        topk_hits.append(label in [c for c, _ in ranked])
+    topk = sum(topk_hits)
     n = len(labels)
     return {"top1": top1 / n, "top5": topk / n, "misses": misses,
             "correct_scores": correct_scores, "wrong_scores": wrong_scores,
-            "top1_ranked": [ranked[0] for ranked in results]}  # (card_id, score) per query
+            "top1_ranked": [ranked[0] for ranked in results],  # (card_id, score) per query
+            "topk_hits": topk_hits}
+
+
+def set_of(card_id):
+    """The TCGdex set id of a card id: "sv03.5-025" -> "sv03.5"."""
+    return card_id.rsplit("-", 1)[0]
+
+
+def per_set_report(metrics, labels, threshold):
+    """Accuracy per card set from evaluate()'s result (#73): {set id: {images, top1, ...}}."""
+    counts = {}
+    for label, (best, score), hit in zip(labels, metrics["top1_ranked"], metrics["topk_hits"]):
+        c = counts.setdefault(set_of(label), Counter())
+        c["images"] += 1
+        c["top1"] += best == label
+        c["top5"] += hit
+        c["unknown"] += best == label and score < threshold
+        c["wrong_accepted"] += best != label and score >= threshold
+    return {s: {"images": c["images"],
+                "top1": round(c["top1"] / c["images"], 4),
+                "top5": round(c["top5"] / c["images"], 4),
+                "unknown_rate": round(c["unknown"] / c["images"], 4),
+                "wrong_accepted_rate": round(c["wrong_accepted"] / c["images"], 4)}
+            for s, c in sorted(counts.items())}
+
+
+def _cross_set_report(index, labels, top1_ranked, threshold, prefix):
+    """Images matched to a card from another set, and cards that share a name across sets (#73)."""
+    pairs, accepted, seen, right = Counter(), Counter(), Counter(labels), Counter()
+    for label, (best, score) in zip(labels, top1_ranked):
+        right[label] += best == label
+        if set_of(best) != set_of(label):
+            pairs[label, best] += 1
+            accepted[label, best] += score >= threshold
+    by_name = {}
+    for card_id, name in sorted(index.names.items()):
+        by_name.setdefault(name, []).append(card_id)
+    same_name = [{"name": name, "cards": [{"card_id": c, "accuracy": round(right[c] / seen[c], 4)}
+                                          for c in ids if seen[c]]}
+                 for name, ids in sorted(by_name.items()) if len({set_of(c) for c in ids}) > 1]
+    return {
+        f"{prefix}_cross_set_rate": round(sum(pairs.values()) / len(labels), 4),
+        f"{prefix}_cross_set_accepted_rate": round(sum(accepted.values()) / len(labels), 4),
+        f"{prefix}_cross_set_confusions": [
+            {"card_id": t, "name": index.names.get(t, ""), "predicted": p,
+             "predicted_name": index.names.get(p, ""), "count": n, "accepted": accepted[t, p]}
+            for (t, p), n in sorted(pairs.items(), key=lambda kv: (-kv[1], kv[0]))],
+        f"{prefix}_same_name_cards": [s for s in same_name if s["cards"]],
+    }
 
 
 def per_card_report(index, queries, labels, threshold, prefix, k=5, max_confusions=10):
@@ -324,6 +400,11 @@ def per_card_report(index, queries, labels, threshold, prefix, k=5, max_confusio
     <prefix>_wrong_accepted_rate share of images matched to the wrong card above the threshold
     <prefix>_weak_cards          cards below 100% top-1: card_id, name, accuracy, images (worst first)
     <prefix>_confusions          most common true -> predicted pairs, with counts
+    <prefix>_by_set              the first four numbers per card set (#73)
+    <prefix>_cross_set_rate / _cross_set_accepted_rate / _cross_set_confusions
+                                 images matched to a card from another set: share, share above the
+                                 threshold, and every pair
+    <prefix>_same_name_cards     card names found in more than one set, with each card's accuracy
     """
     m = evaluate(index, queries, labels, k)
     n = len(labels)
@@ -347,6 +428,8 @@ def per_card_report(index, queries, labels, threshold, prefix, k=5, max_confusio
         f"{prefix}_wrong_accepted_rate": round(wrong_accepted / n, 4),
         f"{prefix}_weak_cards": weak,
         f"{prefix}_confusions": [{"card_id": t, "predicted": p, "count": c} for (t, p), c in top_confusions],
+        f"{prefix}_by_set": per_set_report(m, labels, threshold),
+        **_cross_set_report(index, labels, m["top1_ranked"], threshold, prefix),
     }
 
 
@@ -364,7 +447,8 @@ def pick_threshold(correct_scores, wrong_scores, percentile):
 
 
 class CardPredictor:
-    def __init__(self, model, index, image_size, threshold, model_version=""):
+    def __init__(self, model, index, image_size, threshold, model_version="", train_photo_cards=()):
+        self.train_photo_cards = list(train_photo_cards)  # cards whose real photos it was trained on (#73)
         self.model, self.index = model, index
         self.image_size, self.threshold, self.model_version = image_size, threshold, model_version
 
@@ -375,7 +459,7 @@ class CardPredictor:
         model = build_backbone(meta["architecture"], pretrained=False)
         model.load_state_dict(torch.load(folder / "backbone.pt", map_location="cpu", weights_only=True))
         return cls(model.eval(), CardIndex.load(folder), meta["image_size"], meta["threshold"],
-                   meta["model_version"])
+                   meta["model_version"], meta.get("train_photo_cards", []))
 
     def predict(self, image_path, k=5):
         query = embed(self.model, [image_path], self.image_size)
