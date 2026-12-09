@@ -17,6 +17,13 @@ api:
 augment:
   profile: phone-v2      # phone-v1 = the #17 generator; phone-v2 adds the #49 effects
   variants_per_card: 20  # was 5 with phone-v1 (#17)
+  extra_variants:        # #78: more copies of the special me01 cards (66 cards, 2,640 more images)
+    Double rare: 60                  # Mega ex
+    Illustration rare: 60
+    Ultra Rare: 60                   # full-art ex and trainers
+    Special illustration rare: 60
+    Mega Hyper Rare: 60
+  extra_variants_sets: [me01]  # set 151 uses the same rarity names; it keeps 20
   seed: 42
 
 # Story #49: hard synthetic copies of every card, never trained on (src/make_stress_set.py).
@@ -30,5 +37,5 @@ photos:
   seed: 42
   min_side: 224
   max_side: 1024
-  train_cards: [me01-031, me01-033, me01-043, me01-048, me01-064]  # #73: all photos of these cards go to train_photos.csv, none to val/test.
+  train_cards: []  # v0.5.0/v0.6.0 used [me01-031, me01-033, me01-043, me01-048, me01-064]  # #73: all photos of these cards go to train_photos.csv, none to val/test.
                          # Must match card_matcher.train_photo_cards in training.yaml.
