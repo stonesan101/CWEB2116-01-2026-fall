@@ -107,6 +107,11 @@ jobs:
       - name: Install the rest
         run: pip install -r requirements.txt pytest
 
+      # The PyTorch site ships older copies of torch's helper packages,
+      # which pip-audit flags; get the fixed versions from PyPI.
+      - name: Update torch's helper packages
+        run: pip install --upgrade filelock setuptools
+
       # Tests use the tiny fixtures only; conftest.py blocks the network.
       - name: Run pytest
         run: pytest
