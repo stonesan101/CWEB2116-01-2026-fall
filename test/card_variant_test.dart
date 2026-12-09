@@ -241,8 +241,8 @@ void main() {
       );
       expect(_prices(card), [
         r'Holo / Foil: $7.75',
-        r'Holo / Foil · 1st Edition: $961.06',
         r'Reverse Holo: $2.00',
+        r'Holo / Foil · 1st Edition: $961.06',
       ]);
     });
 

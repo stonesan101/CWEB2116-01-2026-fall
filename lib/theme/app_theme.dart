@@ -47,6 +47,16 @@ abstract final class AppTextStyles {
     fontSize: 12,
     fontStyle: FontStyle.italic,
   );
+
+  /// A choice in a pick list, e.g. "Poké Ball pattern".
+  static const option = TextStyle(color: AppColors.textPrimary, fontSize: 16);
+
+  /// A price next to a choice, e.g. "$0.30".
+  static const price = TextStyle(
+    color: AppColors.yellow,
+    fontSize: 16,
+    fontWeight: FontWeight.w600,
+  );
 }
 
 abstract final class AppShapes {

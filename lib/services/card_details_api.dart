@@ -71,7 +71,45 @@ class CardDetails {
       imageUrl: image is String && image.isNotEmpty ? '$image/high.png' : null,
       prices: prices,
       priceSource: priceSource,
+      variants: _readVariants(
+          json['variants_detailed'], json['variants'], json['pricing']),
     );
+  }
+
+  /// Reads the card's printed versions (Story #94) from `variants_detailed`,
+  /// or from the `variants` flags when that is missing or empty.
+  static List<CardVariant> _readVariants(
+      Object? detailed, Object? flags, Object? pricing) {
+    final cardPricing = pricing is Map<String, dynamic> ? pricing : null;
+    final read = <_ReadVariant>[];
+    if (detailed is List) {
+      for (final entry in detailed) {
+        if (entry is Map<String, dynamic>) {
+          final variant = _ReadVariant.fromDetailed(entry, cardPricing);
+          if (variant != null) read.add(variant);
+        }
+      }
+    }
+    if (read.isEmpty && flags is Map<String, dynamic>) {
+      final holo = flags['holo'] == true;
+      for (final MapEntry(:key, :value) in flags.entries) {
+        if (value == true) read.add(_ReadVariant.fromFlag(key, holo, cardPricing));
+      }
+    }
+
+    // Plain versions first (Normal, Holo, Reverse Holo), then the special
+    // ones (ball patterns, stamps, ...) in the order TCGdex lists them.
+    final order = {for (final (i, v) in read.indexed) v: i};
+    read.sort((a, b) {
+      if (a.special != b.special) return a.special ? 1 : -1;
+      if (!a.special && a.rank != b.rank) return a.rank.compareTo(b.rank);
+      return order[a]!.compareTo(order[b]!);
+    });
+    final seen = <String>{};
+    return [
+      for (final v in read)
+        if (seen.add(v.variant.label)) v.variant,
+    ];
   }
 
   /// TCGplayer variants in the order a collector expects; others follow
@@ -162,6 +200,194 @@ class CardVariant {
 
   /// This version's price, or null when TCGdex has none.
   final CardPrice? price;
+}
+
+/// A version read from TCGdex, with what it takes to sort it.
+class _ReadVariant {
+  _ReadVariant(this.variant, {required this.rank, required this.special});
+
+  final CardVariant variant;
+
+  /// Normal 0, Holo 1, Reverse Holo 2, anything else 3.
+  final int rank;
+
+  /// A ball pattern, stamp, subtype or size: listed after the plain ones.
+  final bool special;
+
+  static const _types = ['normal', 'holo', 'reverse'];
+
+  static const _typeLabels = {
+    'normal': 'Normal',
+    'holo': 'Holo / Foil',
+    'reverse': 'Reverse Holo',
+  };
+
+  static const _foilLabels = {
+    'pokeball': 'Poké Ball pattern',
+    'masterball': 'Master Ball pattern',
+  };
+
+  static const _flagLabels = {
+    'firstEdition': '1st Edition',
+    'wPromo': 'W Promo',
+  };
+
+  /// TCGplayer's name for each type's product.
+  static const _tcgplayerKeys = {
+    'normal': 'normal',
+    'holo': 'holofoil',
+    'reverse': 'reverse-holofoil',
+  };
+
+  static int _rank(String type) {
+    final i = _types.indexOf(type);
+    return i == -1 ? _types.length : i;
+  }
+
+  /// One `variants_detailed` entry, e.g. `{type: reverse, foil: pokeball}`,
+  /// or null when it has no type.
+  static _ReadVariant? fromDetailed(
+      Map<String, dynamic> entry, Map<String, dynamic>? cardPricing) {
+    final type = entry['type'];
+    if (type is! String || type.trim().isEmpty) return null;
+    final foil = _string(entry['foil']);
+    final subtype = _string(entry['subtype']);
+    final size = _string(entry['size']);
+    final stamps = [
+      if (entry['stamp'] case final List list)
+        for (final s in list) ?_string(s),
+    ];
+    final firstEdition = stamps.remove('1st-edition');
+
+    final pattern = _foilLabels[foil];
+    final parts = [
+      pattern ?? _typeLabels[type] ?? _words(type),
+      if (foil != null && pattern == null) '${_words(foil)} foil',
+      if (subtype != null) _words(subtype),
+      if (size != null && size != 'standard') _words(size),
+      for (final stamp in stamps) '${_words(stamp)} stamp',
+      if (firstEdition) '1st Edition',
+    ];
+    final special = foil != null ||
+        subtype != null ||
+        (size != null && size != 'standard') ||
+        stamps.isNotEmpty ||
+        firstEdition;
+
+    final own = entry['pricing'];
+    final ownPricing = own is Map<String, dynamic> ? own : null;
+    return _ReadVariant(
+      CardVariant(
+        label: parts.join(' · '),
+        price: _price(
+          type: type,
+          ownPricing: ownPricing,
+          cardPricing: cardPricing,
+          special: special,
+          firstEdition: firstEdition,
+        ),
+      ),
+      rank: _rank(type),
+      special: special,
+    );
+  }
+
+  /// One `variants` flag that is true, e.g. `reverse` or `firstEdition`.
+  static _ReadVariant fromFlag(
+      String flag, bool holo, Map<String, dynamic>? cardPricing) {
+    final label = _typeLabels[flag] ?? _flagLabels[flag] ?? _words(flag);
+    final known = _typeLabels.containsKey(flag);
+    final firstEdition = flag == 'firstEdition';
+    return _ReadVariant(
+      CardVariant(
+        label: label,
+        price: known || firstEdition
+            ? _price(
+                type: firstEdition && holo ? 'holo' : flag,
+                ownPricing: null,
+                cardPricing: cardPricing,
+                special: firstEdition,
+                firstEdition: firstEdition,
+              )
+            : null,
+      ),
+      rank: _rank(flag),
+      special: !known,
+    );
+  }
+
+  /// This version's price: TCGplayer (USD), else Cardmarket trend (EUR).
+  ///
+  /// A special version (ball pattern, stamp, ...) is its own product, so it
+  /// only reads its own pricing, never the plain card's. A 1st Edition
+  /// without its own pricing reads TCGplayer's 1st Edition prices.
+  static CardPrice? _price({
+    required String type,
+    required Map<String, dynamic>? ownPricing,
+    required Map<String, dynamic>? cardPricing,
+    required bool special,
+    required bool firstEdition,
+  }) {
+    final pricing =
+        ownPricing ?? (special && !firstEdition ? null : cardPricing);
+    if (pricing == null) return null;
+
+    final holo = type != 'normal';
+    final keys = firstEdition && ownPricing == null
+        ? [
+            holo ? '1st-edition-holofoil' : '1st-edition-normal',
+            holo ? '1st-edition-normal' : '1st-edition-holofoil',
+          ]
+        : [?_tcgplayerKeys[type]];
+
+    final tcgplayer = pricing['tcgplayer'];
+    if (tcgplayer is Map<String, dynamic>) {
+      for (final key in keys) {
+        if (tcgplayer[key] case final Map<String, dynamic> product) {
+          if (CardDetails._variantAmount(product) case final amount?) {
+            return CardPrice(variant: '', amount: amount, currency: 'USD');
+          }
+        }
+      }
+      // A special version's own product may be filed under another name,
+      // e.g. a Poké Ball pattern reverse holo under "holofoil".
+      if (special && ownPricing != null) {
+        final amounts = [
+          for (final product in tcgplayer.values)
+            if (product is Map<String, dynamic>)
+              ?CardDetails._variantAmount(product),
+        ];
+        if (amounts.length == 1) {
+          return CardPrice(variant: '', amount: amounts.single, currency: 'USD');
+        }
+      }
+    }
+
+    // Cardmarket has one product per card: "-holo" is its reverse holo.
+    if (firstEdition && ownPricing == null) return null;
+    final cardmarket = pricing['cardmarket'];
+    if (cardmarket is Map<String, dynamic>) {
+      final key = type == 'reverse' && !special ? 'trend-holo' : 'trend';
+      if (CardDetails._amount(cardmarket[key]) case final amount?) {
+        return CardPrice(variant: '', amount: amount, currency: 'EUR');
+      }
+    }
+    return null;
+  }
+
+  static String? _string(Object? value) =>
+      value is String && value.trim().isNotEmpty ? value.trim() : null;
+
+  /// "set-logo" -> "Set logo", "shinyFoil" -> "Shiny foil".
+  static String _words(String key) {
+    final words = key
+        .replaceAllMapped(RegExp(r'([a-z])([A-Z])'), (m) => '${m[1]} ${m[2]}')
+        .replaceAll(RegExp(r'[-_\s]+'), ' ')
+        .trim()
+        .toLowerCase();
+    if (words.isEmpty) return key;
+    return words[0].toUpperCase() + words.substring(1);
+  }
 }
 
 /// One price for one version of a card, e.g. Normal at $0.28 (Story #86).
