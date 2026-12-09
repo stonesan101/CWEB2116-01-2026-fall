@@ -38,7 +38,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).parent))
 from card_matcher import DeviceError, pick_device  # noqa: E402
 from checkpoint import CheckpointError, TrainCheckpoint, data_fingerprint  # noqa: E402
-from card_matcher import (CardIndex, DatasetError, build_backbone, embed, evaluate,  # noqa: E402
+from card_matcher import (CardIndex, check_network, DatasetError, build_backbone, embed, evaluate,  # noqa: E402
                           fine_tune, load_dataset, per_card_report, per_set_report, pick_threshold,
                           set_of, with_photo_crops)
 
@@ -129,7 +129,7 @@ def _open_checkpoint(cfg, ds, folder, fresh):
     fingerprint = {key: cfg.get(key, default) for key, default in (
         ("architecture", "resnet18"), ("pretrained", True), ("image_size", 224), ("batch_size", 32),
         ("seed", 42), ("learning_rate", 1e-4), ("fine_tune_epochs", 0),
-        ("crop", False), ("crop_scale_min", 0.6), ("photo_weight", 1))}
+        ("crop", False), ("crop_scale_min", 0.6), ("photo_weight", 1), ("embed_dim", None))}
     fingerprint["training_images"] = data_fingerprint(ds.splits["train"], Path(cfg["data_root"]))[:12]
     checkpoint = TrainCheckpoint(folder, fingerprint)
     if fresh:
@@ -148,6 +148,7 @@ def train(cfg, overwrite=False, fresh=False):
     if (model_dir.exists() or results_dir.exists()) and not overwrite:
         raise VersionExists(f"{version} already exists; bump model_version in the config or pass --overwrite")
 
+    check_network(cfg.get("architecture", "resnet18"), cfg.get("embed_dim"))  # before any work (#79)
     train_photo_cards = sorted(set(cfg.get("train_photo_cards") or []))
     ds = load_dataset(cfg["data_root"], train_photo_cards)
     counts = {split: len(rows) for split, rows in ds.splits.items()}
@@ -160,7 +161,8 @@ def train(cfg, overwrite=False, fresh=False):
 
     _set_seed(cfg.get("seed", 42))
     size, batch = cfg.get("image_size", 224), cfg.get("batch_size", 32)
-    model = build_backbone(cfg.get("architecture", "resnet18"), cfg.get("pretrained", True)).to(device)
+    model = build_backbone(cfg.get("architecture", "resnet18"), cfg.get("pretrained", True),
+                           cfg.get("embed_dim")).to(device)
     checkpoint = _open_checkpoint(cfg, ds, model_dir.parent / "checkpoints" / version, fresh)
     epochs = int(cfg.get("fine_tune_epochs", 0))
     crop = bool(cfg.get("crop", False))
@@ -217,7 +219,7 @@ def train(cfg, overwrite=False, fresh=False):
     index.save(model_dir)
     onnx_name = _export_onnx(model, size, model_dir / "backbone.onnx") if cfg.get("export_onnx", True) else None
     meta = {"model_version": version, "architecture": cfg.get("architecture", "resnet18"), "image_size": size,
-            "threshold": threshold, "crop": crop, "train_photo_cards": train_photo_cards, "embedding": "L2-normalised, cosine similarity", "onnx": onnx_name,
+            "threshold": threshold, "crop": crop, "embed_dim": cfg.get("embed_dim"), "train_photo_cards": train_photo_cards, "embedding": "L2-normalised, cosine similarity", "onnx": onnx_name,
             "mean": [0.485, 0.456, 0.406], "std": [0.229, 0.224, 0.225]}
     (model_dir / "matcher.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     _secure_files(model_dir)
@@ -249,6 +251,7 @@ def train(cfg, overwrite=False, fresh=False):
         "val_top1": round(val["top1"], 4),
         "val_top5": round(val["top5"], 4),
         "crop": crop,
+        "embed_dim": cfg.get("embed_dim"),
         "crop_scale_min": cfg.get("crop_scale_min", 0.6),
         "photo_weight": cfg.get("photo_weight", 1),
         "learning_rate": cfg.get("learning_rate", 1e-4),

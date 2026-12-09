@@ -28,7 +28,8 @@ from train_matcher import PROJECT_DIR, load_config, train  # noqa: E402
 
 # Anything else (the data, the training cards, the seed) must be the same in every run.
 TUNABLE = {"fine_tune_epochs", "learning_rate", "crop", "crop_scale_min", "photo_weight", "image_size",
-           "threshold_percentile", "batch_size"}
+           "threshold_percentile", "batch_size", "architecture", "embed_dim"}
+BASE_ONLY = {"data_root"}  # may be set for all runs in the sweep's base:, not per run (#79)
 log = logging.getLogger("sweep_matcher")
 
 
@@ -47,6 +48,18 @@ def check_runs(runs):
             raise SweepError(f"run {name}: {', '.join(sorted(unknown))} can't be changed in a sweep")
 
 
+def check_base(base):
+    unknown = set(base or {}) - TUNABLE - BASE_ONLY
+    if unknown:
+        raise SweepError(f"base: {', '.join(sorted(unknown))} can't be set in a sweep")
+
+
+def v04_rows(rows, variants):
+    """train.csv rows with at most `variants` augmented copies per card (#79: v0.4.0's training list from
+    #78's data, whose first 20 copies are byte-identical)."""
+    return [r for r in rows if not (m := re.search(r"_aug(\d+)\.\w+$", r[0])) or int(m.group(1)) < variants]
+
+
 def _scores(predictor, rows, batch_size):
     """Per photo: (right?, best score, the right card's score minus the best wrong card's, best wrong score)."""
     queries = embed(predictor.model, [p for p, _ in rows], predictor.image_size, batch_size, predictor.crop)
@@ -58,10 +71,14 @@ def _scores(predictor, rows, batch_size):
     return out
 
 
-def _measure(cfg, model_dir):
+def _measure(cfg, model_dir, score_crop=None, score_threshold=None):
     ds = load_dataset(cfg["data_root"], cfg.get("train_photo_cards") or [])
     predictor = CardPredictor.load(model_dir)
     predictor.model.to(pick_device(cfg.get("device") or "auto"))
+    if score_crop is not None:  # e.g. score like v0.4.1, cropping when matching, whatever the run trained with
+        predictor.crop = score_crop
+    if score_threshold is not None:
+        predictor.threshold = score_threshold
     t, batch, numbers = predictor.threshold, cfg.get("batch_size", 32), {}
     for split, rows in (("val", ds.splits["val"]), ("stress", ds.stress)):
         s = _scores(predictor, rows, batch)
@@ -77,6 +94,12 @@ def _measure(cfg, model_dir):
 
 def run_sweep(base, sweep):
     check_runs(sweep.get("runs"))
+    check_base(sweep.get("base"))
+    base = {**base, **(sweep.get("base") or {})}
+    if "data_root" in (sweep.get("base") or {}):
+        root = Path(sweep["base"]["data_root"])
+        base["data_root"] = root if root.is_absolute() else PROJECT_DIR / root
+    score_crop, score_threshold = sweep.get("score_crop"), sweep.get("score_threshold")
     results_root = Path(os.environ.get("RESULTS_DIR") or PROJECT_DIR / "results")
     models_root = Path(os.environ.get("MODEL_ARTIFACT_DIR") or PROJECT_DIR / "models")
     out = results_root / f"sweep-{sweep['name']}" / "sweep.json"
@@ -97,7 +120,8 @@ def run_sweep(base, sweep):
                           "threshold_source": results["threshold_source"], "device": results["device"],
                           "training_seconds": results["training_seconds"],
                           "last_epoch": (results["fine_tune_history"] or [None])[-1],
-                          **_measure(cfg, models_root / version)}
+                          "score_crop": score_crop, "score_threshold": score_threshold,
+                          **_measure(cfg, models_root / version, score_crop, score_threshold)}
         table.append(done[name])
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps({"runs": [done[n] for n in sweep["runs"] if n in done]}, indent=2), encoding="utf-8")
