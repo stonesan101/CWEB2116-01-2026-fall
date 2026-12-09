@@ -55,6 +55,11 @@ abstract final class AppShapes {
     borderRadius: BorderRadius.circular(16),
     side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
   );
+
+  /// Bottom sheets, rounded at the top like the cards.
+  static const sheet = RoundedRectangleBorder(
+    borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+  );
 }
 
 abstract final class AppTheme {

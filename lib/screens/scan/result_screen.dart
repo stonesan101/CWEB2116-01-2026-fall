@@ -53,6 +53,7 @@ class ResultScreen extends StatefulWidget {
     required this.result,
     this.imageBytes,
     this.loadCardDetails,
+    this.askForVariant = false,
     this.historyRepository,
     this.saved = false,
   });
@@ -63,6 +64,10 @@ class ResultScreen extends StatefulWidget {
 
   /// Looks up the matched card; without one a matched card can't be shown.
   final CardDetailsLoader? loadCardDetails;
+
+  /// True for a new scan: when the card has two or more versions, ask
+  /// which one it is as soon as its details load (Story #94).
+  final bool askForVariant;
 
   /// Where Save to History stores the scan; the button is hidden when null.
   final ScanHistoryRepository? historyRepository;

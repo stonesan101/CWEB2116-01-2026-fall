@@ -19,6 +19,7 @@ class CardDetails {
     this.imageUrl,
     this.prices = const [],
     this.priceSource,
+    this.variants = const [],
   });
 
   final String id;
@@ -37,6 +38,10 @@ class CardDetails {
 
   /// Where [prices] come from, e.g. "TCGplayer market price".
   final String? priceSource;
+
+  /// Every printed version of the card TCGdex lists (Story #94), plain
+  /// versions first with Normal leading. Empty when TCGdex lists none.
+  final List<CardVariant> variants;
 
   /// Builds one from a TCGdex `/cards/<id>` response, or returns null when
   /// fields we need are missing.
@@ -145,6 +150,18 @@ class CardDetails {
     if (words.isEmpty) return key;
     return words[0].toUpperCase() + words.substring(1);
   }
+}
+
+/// One printed version of a card, e.g. "Poké Ball pattern" (Story #94).
+@immutable
+class CardVariant {
+  const CardVariant({required this.label, this.price});
+
+  /// Name shown to people, e.g. "Reverse Holo" or "Master Ball pattern".
+  final String label;
+
+  /// This version's price, or null when TCGdex has none.
+  final CardPrice? price;
 }
 
 /// One price for one version of a card, e.g. Normal at $0.28 (Story #86).
