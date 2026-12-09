@@ -17,6 +17,8 @@ class CardDetails {
     required this.number,
     this.rarity,
     this.imageUrl,
+    this.prices = const [],
+    this.priceSource,
   });
 
   final String id;
@@ -28,6 +30,13 @@ class CardDetails {
   final String number;
   final String? rarity;
   final String? imageUrl;
+
+  /// One price per printed version of the card (Story #86), best first.
+  /// Empty when TCGdex has no price for it.
+  final List<CardPrice> prices;
+
+  /// Where [prices] come from, e.g. "TCGplayer market price".
+  final String? priceSource;
 
   /// Builds one from a TCGdex `/cards/<id>` response, or returns null when
   /// fields we need are missing.
@@ -46,6 +55,7 @@ class CardDetails {
     final official = count is Map<String, dynamic> ? count['official'] : null;
     final image = json['image'];
     final rarity = json['rarity'];
+    final (prices, priceSource) = _readPricing(json['pricing']);
     return CardDetails(
       id: id,
       name: name,
@@ -54,7 +64,116 @@ class CardDetails {
       rarity: rarity is String && rarity.isNotEmpty ? rarity : null,
       // TCGdex image URLs need a quality and format appended.
       imageUrl: image is String && image.isNotEmpty ? '$image/high.png' : null,
+      prices: prices,
+      priceSource: priceSource,
     );
+  }
+
+  /// TCGplayer variants in the order a collector expects; others follow
+  /// alphabetically.
+  static const _variantOrder = [
+    'normal',
+    'holofoil',
+    'reverse-holofoil',
+    '1st-edition-normal',
+    '1st-edition-holofoil',
+  ];
+
+  static const _variantLabels = {
+    'normal': 'Normal',
+    'holofoil': 'Holofoil',
+    'reverse-holofoil': 'Reverse holo',
+    '1st-edition-normal': '1st Edition',
+    '1st-edition-holofoil': '1st Edition holofoil',
+  };
+
+  /// Reads TCGdex `pricing`: TCGplayer (USD) per variant, else the
+  /// Cardmarket trend (EUR). Anything malformed is skipped, never thrown.
+  static (List<CardPrice>, String?) _readPricing(Object? pricing) {
+    if (pricing is! Map<String, dynamic>) return (const [], null);
+
+    final tcgplayer = pricing['tcgplayer'];
+    if (tcgplayer is Map<String, dynamic>) {
+      final variants = tcgplayer.keys
+          .where((k) => tcgplayer[k] is Map<String, dynamic>)
+          .toList()
+        ..sort((a, b) {
+          final ia = _variantOrder.indexOf(a);
+          final ib = _variantOrder.indexOf(b);
+          if (ia != -1 || ib != -1) {
+            if (ia == -1) return 1;
+            if (ib == -1) return -1;
+            return ia.compareTo(ib);
+          }
+          return a.compareTo(b);
+        });
+      final prices = <CardPrice>[
+        for (final key in variants)
+          if (_variantAmount(tcgplayer[key] as Map<String, dynamic>)
+              case final amount?)
+            CardPrice(variant: _label(key), amount: amount, currency: 'USD'),
+      ];
+      if (prices.isNotEmpty) return (prices, 'TCGplayer market price');
+    }
+
+    final cardmarket = pricing['cardmarket'];
+    if (cardmarket is Map<String, dynamic>) {
+      final trend = _amount(cardmarket['trend']);
+      if (trend != null) {
+        return (
+          [CardPrice(variant: 'Trend', amount: trend, currency: 'EUR')],
+          'Cardmarket trend price',
+        );
+      }
+    }
+    return (const [], null);
+  }
+
+  /// A TCGplayer variant's market price, or its mid price when there is none.
+  static double? _variantAmount(Map<String, dynamic> variant) =>
+      _amount(variant['marketPrice']) ?? _amount(variant['midPrice']);
+
+  /// A usable price, or null for anything that isn't a positive number.
+  static double? _amount(Object? value) =>
+      value is num && value.isFinite && value > 0 ? value.toDouble() : null;
+
+  /// "special-illustration-foil" -> "Special illustration foil".
+  static String _label(String key) {
+    final known = _variantLabels[key];
+    if (known != null) return known;
+    final words = key.replaceAll(RegExp(r'[-_]+'), ' ').trim();
+    if (words.isEmpty) return key;
+    return words[0].toUpperCase() + words.substring(1);
+  }
+}
+
+/// One price for one version of a card, e.g. Normal at $0.28 (Story #86).
+@immutable
+class CardPrice {
+  const CardPrice({
+    required this.variant,
+    required this.amount,
+    required this.currency,
+  });
+
+  /// The printed version, e.g. "Normal" or "Reverse holo".
+  final String variant;
+  final double amount;
+
+  /// ISO code from TCGdex: "USD" or "EUR".
+  final String currency;
+
+  static const _symbols = {'USD': r'$', 'EUR': '€'};
+
+  /// "$1,234.50", "€0.18", or "GBP 2.00" for a currency without a symbol.
+  String get formatted {
+    final cents = (amount * 100).round();
+    final whole = (cents ~/ 100).toString();
+    final grouped = whole.replaceAllMapped(
+        RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+    final number = '$grouped.${(cents % 100).toString().padLeft(2, '0')}';
+    final symbol = _symbols[currency];
+    return symbol == null ? '$currency $number' : '$symbol$number';
   }
 }
 
