@@ -249,20 +249,15 @@ void main() {
     );
   });
 
-  testWidgets('S1 signed-out users cannot see scan results', (tester) async {
+  // Story #48: guests see their own scan result.
+  testWidgets('S1 guests can see the result of their scan', (tester) async {
     FlutterSecureStorage.setMockInitialValues({});
     await openResult(tester, args: ResultScreenArgs(imageBytes: fakePhoto));
 
-    expect(find.text('Sign in required'), findsOneWidget);
-    expect(find.text('Pikachu'), findsNothing);
-    expect(find.text('93%'), findsNothing);
-    expect(find.byType(Image), findsNothing);
-
-    await tester.tap(find.text('Log in'));
-    for (var i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(find.byType(LoginScreen), findsOneWidget);
+    expect(find.text('Sign in required'), findsNothing);
+    expect(find.text('Pikachu'), findsOneWidget);
+    expect(find.text('93%'), findsOneWidget);
+    expect(find.byType(LoginScreen), findsNothing);
   });
 
   testWidgets('S2 no internal API information is displayed', (tester) async {
