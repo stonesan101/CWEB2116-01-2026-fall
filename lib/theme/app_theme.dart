@@ -47,6 +47,16 @@ abstract final class AppTextStyles {
     fontSize: 12,
     fontStyle: FontStyle.italic,
   );
+
+  /// A choice in a pick list, e.g. "Poké Ball pattern".
+  static const option = TextStyle(color: AppColors.textPrimary, fontSize: 16);
+
+  /// A price next to a choice, e.g. "$0.30".
+  static const price = TextStyle(
+    color: AppColors.yellow,
+    fontSize: 16,
+    fontWeight: FontWeight.w600,
+  );
 }
 
 abstract final class AppShapes {
@@ -54,6 +64,11 @@ abstract final class AppShapes {
   static final card = RoundedRectangleBorder(
     borderRadius: BorderRadius.circular(16),
     side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+  );
+
+  /// Bottom sheets, rounded at the top like the cards.
+  static const sheet = RoundedRectangleBorder(
+    borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
   );
 }
 

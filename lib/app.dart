@@ -157,6 +157,7 @@ class ObjectScannerApp extends StatelessWidget {
             imageBytes: resultArgs.imageBytes,
             result: resultArgs.result,
             loadCardDetails: _cardDetails,
+            askForVariant: resultArgs.canSave,
             historyRepository: resultArgs.canSave ? _history : null,
             saved: resultArgs.saved,
           );
