@@ -18,6 +18,7 @@ Reads the `card_matcher:` section of the config. Steps:
      MODEL_ARTIFACT_DIR/<version> and training_results.json under RESULTS_DIR/<version>.
 """
 import argparse
+import csv
 import hashlib
 import json
 import logging
@@ -37,6 +38,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).parent))
 from card_matcher import DeviceError, pick_device  # noqa: E402
+from holdout import by_training_report, resolve_subset  # noqa: E402
 from checkpoint import CheckpointError, TrainCheckpoint, data_fingerprint  # noqa: E402
 from card_matcher import (CardIndex, check_network, DatasetError, build_backbone, embed, evaluate,  # noqa: E402
                           fine_tune, load_dataset, per_card_report, per_set_report, pick_threshold,
@@ -130,6 +132,7 @@ def _open_checkpoint(cfg, ds, folder, fresh):
         ("architecture", "resnet18"), ("pretrained", True), ("image_size", 224), ("batch_size", 32),
         ("seed", 42), ("learning_rate", 1e-4), ("fine_tune_epochs", 0),
         ("crop", False), ("crop_scale_min", 0.6), ("photo_weight", 1), ("embed_dim", None))}
+    fingerprint["trained_subset"] = cfg.get("trained_subset")  # #84: other cards, other training
     fingerprint["training_images"] = data_fingerprint(ds.splits["train"], Path(cfg["data_root"]))[:12]
     checkpoint = TrainCheckpoint(folder, fingerprint)
     if fresh:
@@ -156,6 +159,12 @@ def train(cfg, overwrite=False, fresh=False):
         counts["train_photos"] = ds.train_photos  # included in "train"
     if ds.stress:
         counts["stress"] = len(ds.stress)
+    with open(Path(cfg["data_root"]) / "manifest.csv", newline="", encoding="utf-8") as f:
+        subset = resolve_subset(cfg.get("trained_subset"), list(csv.DictReader(f)))  # #84, stops on a bad setting
+    untrained = set(subset["untrained_cards"]) if subset else set()
+    if subset:
+        log.info("Training on %d of the %s cards; %d never trained on", len(subset["trained_cards"]),
+                 subset["set"], len(untrained))
     log.info("Dataset: %d cards, %d train / %d val / %d test images (eval: %s)",
              len(ds.names), counts["train"], counts["val"], counts["test"], ds.eval_source)
 
@@ -167,7 +176,8 @@ def train(cfg, overwrite=False, fresh=False):
     epochs = int(cfg.get("fine_tune_epochs", 0))
     crop = bool(cfg.get("crop", False))
     train_rows = with_photo_crops(ds.splits["train"]) if crop else ds.splits["train"]
-    history = fine_tune(model, train_rows, epochs, size, batch,
+    tune_rows = [r for r in train_rows if r[1] not in untrained]  # every card stays in the index
+    history = fine_tune(model, tune_rows, epochs, size, batch,
                         cfg.get("learning_rate", 1e-4), cfg.get("seed", 42), checkpoint,
                         cfg.get("crop_scale_min", 0.6), cfg.get("photo_weight", 1))
     if checkpoint:
@@ -184,6 +194,9 @@ def train(cfg, overwrite=False, fresh=False):
 
     val_emb, val_labels = embed_split("val")
     val = evaluate(index, val_emb, val_labels)
+
+    def by_training(metrics, labels):
+        return by_training_report(metrics, labels, threshold, subset["set"], untrained) if subset else None
     if cfg.get("threshold") is not None:
         threshold, threshold_source = float(cfg["threshold"]), "config"
     else:
@@ -201,12 +214,16 @@ def train(cfg, overwrite=False, fresh=False):
                  test["top1"], test["top5"], unknown)
         test_results = {"test_top1": round(test["top1"], 4), "test_top5": round(test["top5"], 4),
                         "test_by_set": per_set_report(test, test_labels, threshold),
+                        "test_by_training": by_training(test, test_labels),
                         "test_misses": test["misses"], "test_correct_but_unknown": unknown}
 
     stress = {}
     if ds.stress:
         stress_emb = embed(model, [p for p, _ in ds.stress], size, batch, crop)
         stress = per_card_report(index, stress_emb, [c for _, c in ds.stress], threshold, "stress")
+        stress_labels = [c for _, c in ds.stress]
+        stress["stress_by_training"] = by_training(evaluate(index, stress_emb, stress_labels),
+                                                   stress_labels) if subset else None
         log.info("Stress: top-1 %.4f, top-5 %.4f, %d weak cards", stress["stress_top1"],
                  stress["stress_top5"], len(stress["stress_weak_cards"]))
 
@@ -219,7 +236,8 @@ def train(cfg, overwrite=False, fresh=False):
     index.save(model_dir)
     onnx_name = _export_onnx(model, size, model_dir / "backbone.onnx") if cfg.get("export_onnx", True) else None
     meta = {"model_version": version, "architecture": cfg.get("architecture", "resnet18"), "image_size": size,
-            "threshold": threshold, "crop": crop, "embed_dim": cfg.get("embed_dim"), "train_photo_cards": train_photo_cards, "embedding": "L2-normalised, cosine similarity", "onnx": onnx_name,
+            "threshold": threshold, "crop": crop, "embed_dim": cfg.get("embed_dim"), "train_photo_cards": train_photo_cards,
+            "trained_subset": subset, "embedding": "L2-normalised, cosine similarity", "onnx": onnx_name,
             "mean": [0.485, 0.456, 0.406], "std": [0.229, 0.224, 0.225]}
     (model_dir / "matcher.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     _secure_files(model_dir)
@@ -248,6 +266,7 @@ def train(cfg, overwrite=False, fresh=False):
         "eval_source_by_set": _eval_source_by_set(ds),
         "image_counts": counts,
         "train_photo_cards": train_photo_cards,
+        "trained_subset": subset,
         "val_top1": round(val["top1"], 4),
         "val_top5": round(val["top5"], 4),
         "crop": crop,
@@ -257,6 +276,7 @@ def train(cfg, overwrite=False, fresh=False):
         "learning_rate": cfg.get("learning_rate", 1e-4),
         **test_results,
         "val_by_set": per_set_report(val, val_labels, threshold),
+        "val_by_training": by_training(val, val_labels),
         "threshold": round(threshold, 6),
         "threshold_source": threshold_source,
         **stress,

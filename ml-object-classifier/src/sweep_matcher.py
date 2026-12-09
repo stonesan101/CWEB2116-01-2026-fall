@@ -22,12 +22,13 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).parent))
 from card_matcher import (CardPredictor, DatasetError, DeviceError, embed,  # noqa: E402
-                          load_dataset, pick_device)
+                          load_dataset, pick_device, set_of)
 from checkpoint import CheckpointError  # noqa: E402
 from train_matcher import PROJECT_DIR, load_config, train  # noqa: E402
 
-# Anything else (the data, the training cards, the seed) must be the same in every run.
-TUNABLE = {"fine_tune_epochs", "learning_rate", "crop", "crop_scale_min", "photo_weight", "image_size",
+# Anything else (the data, the photo training cards, the seed) must be the same in every run. trained_subset (#84)
+# is the one way to change which cards are trained on.
+TUNABLE = {"trained_subset", "fine_tune_epochs", "learning_rate", "crop", "crop_scale_min", "photo_weight", "image_size",
            "threshold_percentile", "batch_size", "architecture", "embed_dim"}
 BASE_ONLY = {"data_root"}  # may be set for all runs in the sweep's base:, not per run (#79)
 log = logging.getLogger("sweep_matcher")
@@ -80,8 +81,10 @@ def _measure(cfg, model_dir, score_crop=None, score_threshold=None):
     if score_threshold is not None:
         predictor.threshold = score_threshold
     t, batch, numbers = predictor.threshold, cfg.get("batch_size", 32), {}
+    scored = {}
     for split, rows in (("val", ds.splits["val"]), ("stress", ds.stress)):
         s = _scores(predictor, rows, batch)
+        scored[split] = s
         numbers |= {f"{split}_images": len(s),
                     f"{split}_right": sum(right for right, _, _, _ in s),
                     f"{split}_accepted": sum(right and best >= t for right, best, _, _ in s),
@@ -89,6 +92,19 @@ def _measure(cfg, model_dir, score_crop=None, score_threshold=None):
                     f"{split}_margin": round(float(np.mean([m for _, _, m, _ in s])), 4) if s else None,
                     # As if the photo's own card were not in the index: another card would be accepted.
                     f"{split}_own_card_removed_accepted": sum(wrong >= t for _, _, _, wrong in s)}
+    subset = json.loads((Path(model_dir) / "matcher.json").read_text(encoding="utf-8")).get("trained_subset")
+    if subset:  # #84: the stress numbers again for the subset's set, trained and never-trained cards apart
+        untrained = set(subset["untrained_cards"])
+        groups = {g: {"images": 0, "right": 0, "accepted": 0, "wrong_accepted": 0} for g in ("trained", "never_trained")}
+        for (_, label), (right, best, _, _) in zip(ds.stress, scored["stress"]):
+            if set_of(label) != subset["set"]:
+                continue
+            g = groups["never_trained" if label in untrained else "trained"]
+            g["images"] += 1
+            g["right"] += right
+            g["accepted"] += right and best >= t
+            g["wrong_accepted"] += not right and best >= t
+        numbers["stress_by_training"] = groups
     return numbers
 
 
