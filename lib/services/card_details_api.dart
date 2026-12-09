@@ -81,11 +81,13 @@ class CardDetails {
   static List<CardVariant> _readVariants(
       Object? detailed, Object? flags, Object? pricing) {
     final cardPricing = pricing is Map<String, dynamic> ? pricing : null;
+    final normalIsHolo = _ReadVariant.sellsOnlyHolo(cardPricing);
     final read = <_ReadVariant>[];
     if (detailed is List) {
       for (final entry in detailed) {
         if (entry is Map<String, dynamic>) {
-          final variant = _ReadVariant.fromDetailed(entry, cardPricing);
+          final variant =
+              _ReadVariant.fromDetailed(entry, cardPricing, normalIsHolo);
           if (variant != null) read.add(variant);
         }
       }
@@ -93,8 +95,16 @@ class CardDetails {
     if (read.isEmpty && flags is Map<String, dynamic>) {
       final holo = flags['holo'] == true;
       for (final MapEntry(:key, :value) in flags.entries) {
-        if (value == true) read.add(_ReadVariant.fromFlag(key, holo, cardPricing));
+        if (value == true) {
+          read.add(_ReadVariant.fromFlag(key, holo, cardPricing, normalIsHolo));
+        }
       }
+    }
+
+    // A "Normal" that is really the holo is a duplicate when TCGdex also
+    // lists the holo itself.
+    if (read.any((v) => v.type == 'holo' && !v.special && !v.fromNormal)) {
+      read.removeWhere((v) => v.fromNormal && !v.special);
     }
 
     // Plain versions first (Normal, Holo, Reverse Holo), then the special
@@ -204,9 +214,20 @@ class CardVariant {
 
 /// A version read from TCGdex, with what it takes to sort it.
 class _ReadVariant {
-  _ReadVariant(this.variant, {required this.rank, required this.special});
+  _ReadVariant(
+    this.variant, {
+    required this.type,
+    required this.special,
+    this.fromNormal = false,
+  }) : rank = _rank(type);
 
   final CardVariant variant;
+
+  /// TCGdex's type: normal, holo, reverse, or something new.
+  final String type;
+
+  /// A "normal" TCGdex lists that is really the holo (see [sellsOnlyHolo]).
+  final bool fromNormal;
 
   /// Normal 0, Holo 1, Reverse Holo 2, anything else 3.
   final int rank;
@@ -232,12 +253,25 @@ class _ReadVariant {
     'wPromo': 'W Promo',
   };
 
-  /// TCGplayer's name for each type's product.
+  /// TCGplayer's names for each type's product; older sets add
+  /// "unlimited-".
   static const _tcgplayerKeys = {
-    'normal': 'normal',
-    'holo': 'holofoil',
-    'reverse': 'reverse-holofoil',
+    'normal': ['normal', 'unlimited-normal'],
+    'holo': ['holofoil', 'unlimited-holofoil'],
+    'reverse': ['reverse-holofoil'],
   };
+
+  /// True when TCGplayer sells the card as a holo but not as a normal print.
+  /// TCGdex still lists a "normal" for some holo rares (e.g. Xerneas
+  /// me01-064); that version is really the holo.
+  static bool sellsOnlyHolo(Map<String, dynamic>? cardPricing) {
+    final tcgplayer = cardPricing?['tcgplayer'];
+    if (tcgplayer is! Map<String, dynamic>) return false;
+    bool sells(List<String> keys) =>
+        keys.any((k) => tcgplayer[k] is Map<String, dynamic>);
+    return sells(const ['holofoil', 'unlimited-holofoil', '1st-edition-holofoil']) &&
+        !sells(const ['normal', 'unlimited-normal', '1st-edition-normal']);
+  }
 
   static int _rank(String type) {
     final i = _types.indexOf(type);
@@ -246,10 +280,12 @@ class _ReadVariant {
 
   /// One `variants_detailed` entry, e.g. `{type: reverse, foil: pokeball}`,
   /// or null when it has no type.
-  static _ReadVariant? fromDetailed(
-      Map<String, dynamic> entry, Map<String, dynamic>? cardPricing) {
-    final type = entry['type'];
-    if (type is! String || type.trim().isEmpty) return null;
+  static _ReadVariant? fromDetailed(Map<String, dynamic> entry,
+      Map<String, dynamic>? cardPricing, bool normalIsHolo) {
+    final listed = entry['type'];
+    if (listed is! String || listed.trim().isEmpty) return null;
+    final fromNormal = normalIsHolo && listed == 'normal';
+    final type = fromNormal ? 'holo' : listed;
     final foil = _string(entry['foil']);
     final subtype = _string(entry['subtype']);
     final size = _string(entry['size']);
@@ -287,14 +323,17 @@ class _ReadVariant {
           firstEdition: firstEdition,
         ),
       ),
-      rank: _rank(type),
+      type: type,
       special: special,
+      fromNormal: fromNormal,
     );
   }
 
   /// One `variants` flag that is true, e.g. `reverse` or `firstEdition`.
-  static _ReadVariant fromFlag(
-      String flag, bool holo, Map<String, dynamic>? cardPricing) {
+  static _ReadVariant fromFlag(String listed, bool holo,
+      Map<String, dynamic>? cardPricing, bool normalIsHolo) {
+    final fromNormal = normalIsHolo && listed == 'normal';
+    final flag = fromNormal ? 'holo' : listed;
     final label = _typeLabels[flag] ?? _flagLabels[flag] ?? _words(flag);
     final known = _typeLabels.containsKey(flag);
     final firstEdition = flag == 'firstEdition';
@@ -311,8 +350,9 @@ class _ReadVariant {
               )
             : null,
       ),
-      rank: _rank(flag),
+      type: flag,
       special: !known,
+      fromNormal: fromNormal,
     );
   }
 
@@ -333,12 +373,12 @@ class _ReadVariant {
     if (pricing == null) return null;
 
     final holo = type != 'normal';
-    final keys = firstEdition && ownPricing == null
+    final keys = firstEdition
         ? [
             holo ? '1st-edition-holofoil' : '1st-edition-normal',
             holo ? '1st-edition-normal' : '1st-edition-holofoil',
           ]
-        : [?_tcgplayerKeys[type]];
+        : _tcgplayerKeys[type] ?? const <String>[];
 
     final tcgplayer = pricing['tcgplayer'];
     if (tcgplayer is Map<String, dynamic>) {
