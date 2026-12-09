@@ -1,5 +1,7 @@
 # CWEB2116-01-2026-fall
+
 [![CI](https://github.com/stonesan101/CWEB2116-01-2026-fall/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/stonesan101/CWEB2116-01-2026-fall/actions/workflows/ci.yml)
+
 Pokémon Card Scanner App
 
 ## Docs
