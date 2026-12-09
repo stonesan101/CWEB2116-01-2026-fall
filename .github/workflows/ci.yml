@@ -23,6 +23,7 @@ jobs:
           cache: true
 
       - run: flutter pub get
+      - run: flutter pub outdated   # report only (criterion 7)
       - run: flutter analyze
       - run: flutter test
 
@@ -82,9 +83,9 @@ jobs:
           TEST_DB_PASSWORD: ${{ env.APP_API_PASSWORD }}
           TEST_DB_SEED_USER: app_admin
           TEST_DB_SEED_PASSWORD: ${{ env.APP_ADMIN_PASSWORD }}
-  
+
   python:
-    name: Python (pytest)
+    name: Python (pytest + pip-audit)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -109,6 +110,12 @@ jobs:
       # Tests use the tiny fixtures only; conftest.py blocks the network.
       - name: Run pytest
         run: pytest
+
+      # Fails on any known vulnerability in the installed packages (criterion 7).
+      - name: Scan Python packages (pip-audit)
+        run: |
+          pip install pip-audit
+          pip-audit
 
   android:
     name: Android (debug APK)
@@ -143,3 +150,16 @@ jobs:
           name: app-debug-apk
           path: build/app/outputs/flutter-apk/app-debug.apk
           retention-days: 7
+
+  security:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # gitleaks needs the history to see what changed
+
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: false
