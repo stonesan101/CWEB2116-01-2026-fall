@@ -263,6 +263,45 @@ void main() {
     });
   });
 
+  group('AC10 a "Normal" that is really the holo', () {
+    testWidgets('H8 Xerneas: the pop-up offers Holo first, no Normal, and '
+        'Skip keeps the holo', (tester) async {
+      const holoOnly = {
+        'tcgplayer': {
+          'unit': 'USD',
+          'holofoil': {'marketPrice': 0.15},
+          'reverse-holofoil': {'marketPrice': 0.22},
+        },
+      };
+      final xerneas = CardDetails.fromJson({
+        'id': 'me01-064',
+        'localId': '064',
+        'name': 'Xerneas',
+        'set': {'name': 'Mega Evolution'},
+        'variants_detailed': [
+          {'type': 'holo', 'pricing': holoOnly},
+          {'type': 'reverse', 'pricing': holoOnly},
+          {
+            'type': 'normal',
+            'pricing': {
+              'cardmarket': {'trend': 1.64},
+            },
+          },
+        ],
+        'pricing': holoOnly,
+      })!;
+      await _open(tester, loader: (_) async => xerneas);
+
+      expect(_inSheet('Normal'), findsNothing);
+      expect(_inSheet('Holo / Foil'), findsOneWidget);
+      expect(_inSheet('Reverse Holo'), findsOneWidget);
+      await _tap(tester, find.widgetWithText(TextButton, 'Skip'));
+      final text = await result.shownText(tester);
+      expect(text, contains('Holo / Foil'));
+      expect(text, contains(r'$0.15'));
+    });
+  });
+
   group('AC6 TCGdex unreachable', () {
     testWidgets('N1 a failed lookup opens no pop-up and still shows the scan',
         (tester) async {

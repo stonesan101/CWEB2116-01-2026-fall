@@ -320,6 +320,154 @@ void main() {
     });
   });
 
+  group('AC10 a "Normal" that is really the holo', () {
+    /// Xerneas (me01-064): TCGplayer sells only a holofoil and a reverse
+    /// holo, yet TCGdex also lists a normal and a set-logo stamped normal.
+    const holoOnly = {
+      'tcgplayer': {
+        'unit': 'USD',
+        'holofoil': {'marketPrice': 0.15},
+        'reverse-holofoil': {'marketPrice': 0.22},
+      },
+      'cardmarket': {'unit': 'EUR', 'trend': 1.64, 'trend-holo': 0.18},
+    };
+
+    test('H1 a plain Normal next to a plain Holo is dropped; a stamped '
+        'normal becomes a stamped holo', () {
+      final card = _parse(
+        detailed: [
+          {'type': 'holo', 'size': 'standard', 'pricing': holoOnly},
+          {'type': 'reverse', 'size': 'standard', 'pricing': holoOnly},
+          {
+            'type': 'normal',
+            'size': 'standard',
+            'pricing': {
+              'tcgplayer': <String, Object>{},
+              'cardmarket': {'trend': 1.64},
+            },
+          },
+          {
+            'type': 'normal',
+            'size': 'standard',
+            'stamp': ['set-logo'],
+            'pricing': {
+              'cardmarket': {'trend': 24.14},
+            },
+          },
+        ],
+        pricing: holoOnly,
+      );
+      expect(_prices(card), [
+        r'Holo / Foil: $0.15',
+        r'Reverse Holo: $0.22',
+        'Holo / Foil · Set logo stamp: €24.14',
+      ]);
+    });
+
+    test('H2 TCGdex lists Normal before Holo: the holo with its TCGplayer '
+        'price still wins', () {
+      final card = _parse(
+        detailed: [
+          {'type': 'normal'},
+          {'type': 'holo'},
+        ],
+        pricing: holoOnly,
+      );
+      expect(_prices(card), [r'Holo / Foil: $0.15']);
+    });
+
+    test('H3 a Normal on its own is shown as the holo (Venusaur EX xy1-1)',
+        () {
+      final card = _parse(
+        detailed: [
+          {'type': 'normal', 'size': 'standard'},
+        ],
+        pricing: {
+          'tcgplayer': {
+            'unit': 'USD',
+            'holofoil': {'marketPrice': 12.5},
+          },
+        },
+      );
+      expect(_prices(card), [r'Holo / Foil: $12.50']);
+    });
+
+    test('H4 the variants flags fallback does the same', () {
+      final card = _parse(
+        variants: {'normal': true, 'holo': true, 'reverse': true},
+        pricing: holoOnly,
+      );
+      expect(_prices(card), [r'Holo / Foil: $0.15', r'Reverse Holo: $0.22']);
+    });
+
+    test('H5 a real Normal is kept when TCGplayer sells one', () {
+      for (final tcgplayer in [
+        {
+          'normal': {'marketPrice': 0.5},
+          'holofoil': {'marketPrice': 3},
+        },
+        {
+          'normal': {'marketPrice': 0.5},
+          'reverse-holofoil': {'marketPrice': 1},
+        },
+      ]) {
+        final card = _parse(
+          detailed: [
+            {'type': 'normal'},
+            {'type': 'holo'},
+          ],
+          pricing: {'tcgplayer': tcgplayer},
+        );
+        expect(_labels(card), ['Normal', 'Holo / Foil'], reason: '$tcgplayer');
+      }
+    });
+
+    test('H6 without TCGplayer prices nothing is changed', () {
+      for (final pricing in <Object?>[
+        null,
+        {
+          'cardmarket': {'trend': 1},
+        },
+        {'tcgplayer': 'x'},
+      ]) {
+        final card = _parse(
+          detailed: [
+            {'type': 'normal'},
+            {'type': 'holo'},
+          ],
+          pricing: pricing,
+        );
+        expect(_labels(card), ['Normal', 'Holo / Foil'], reason: '$pricing');
+      }
+    });
+
+    test('H7 older holos filed as unlimited-holofoil and '
+        '1st-edition-holofoil get their prices (Neo Genesis)', () {
+      const neo = {
+        'tcgplayer': {
+          'unit': 'USD',
+          '1st-edition-holofoil': {'marketPrice': 900},
+          'unlimited-holofoil': {'marketPrice': 150},
+        },
+      };
+      final card = _parse(
+        detailed: [
+          {'type': 'holo', 'pricing': neo},
+          {
+            'type': 'holo',
+            'stamp': ['1st-edition'],
+            'pricing': neo,
+          },
+        ],
+        pricing: neo,
+      );
+      expect(_prices(card), [
+        r'Holo / Foil: $150.00',
+        r'Holo / Foil · 1st Edition: $900.00',
+      ]);
+    });
+  });
+
   group('fetch', () {
     test('F1 a real-shaped TCGdex response gives every version and price',
         () async {
