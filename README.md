@@ -13,16 +13,17 @@ Story #53: the app scans a card, `auth_server` sends the photo to the card-recog
 screen shows the matched card from TCGdex. Start three things, each in its own PowerShell window, from the repo root.
 
 **1. Recognition service** (Python, runs the trained matcher). `MODEL_DIR` must point at a trained model folder with
-`matcher.json`, `backbone.pt`, `index.npy` and `labels.json`. For the demo, use `card-matcher-v0.4.0` from the model
-artifact folder (on E's PC: `C:\ml-artifacts\models\card-matcher-v0.4.0`). Model files stay out of Git.
+`matcher.json`, `backbone.pt`, `index.npy` and `labels.json`. For the demo, use `card-matcher-v0.4.1` from the model
+artifact folder (on E's PC: `C:\ml-artifacts\models\card-matcher-v0.4.1`). Model files stay out of Git.
+v0.4.1 also matches the card cut out of the photo (#77). Code from before #77 ignores that setting without a warning.
 
 ```powershell
 cd ml-object-classifier
-$env:MODEL_DIR = "C:\ml-artifacts\models\card-matcher-v0.4.0"
+$env:MODEL_DIR = "C:\ml-artifacts\models\card-matcher-v0.4.1"
 .\.venv\Scripts\python.exe src\serve_matcher.py
 ```
 
-It prints `Card matcher card-matcher-v0.4.0 listening on http://127.0.0.1:8765`. Check it with
+It prints `Card matcher card-matcher-v0.4.1 listening on http://127.0.0.1:8765`. Check it with
 `curl http://127.0.0.1:8765/health`. It refuses to start if `MODEL_DIR` is unset or the folder is incomplete.
 `MATCHER_HOST` and `MATCHER_PORT` change where it listens.
 

@@ -100,6 +100,71 @@ The sv03.5 photos are unchanged: 15/15 and 15/15, none unknown. Basic Fighting E
 A retake costs less than showing the wrong card, and 0.824 rescues no test photo, so it isn't worth it on this data.
 Note that re-running `train_matcher.py` now would pick a threshold from both sets' val photos.
 
+## Cropping to the card and tuning (Story #77)
+`src/card_crop.py` finds the card in a photo (Pillow and NumPy only). With `crop: true` the matcher looks at the whole photo
+**and** the card cut out of it, and the better score counts. A card lying sideways is tried turned both ways, and when no
+card is found the middle 80% is the second look. Training photos, evaluation and `POST /identify` use the same code.
+`matcher.json` records the setting; models made before this story don't crop. `evaluate_matcher.py --crop` / `--no-crop`
+overrides it. `src/sweep_matcher.py` trains the runs in `config/sweep.yaml`, scored on val and stress only:
+
+```powershell
+.\.venv\Scripts\python.exe src\sweep_matcher.py
+.\.venv\Scripts\python.exe src\sweep_matcher.py --promote base card-matcher-v0.6.0
+```
+
+### Completion report: card-matcher-v0.6.0 (2026-12-01): cropping helps a lot, tuning doesn't
+All runs with cropping, the same data, seed 42 and RTX A1000. No run accepts a wrong card on val or stress. "Own card
+removed" counts stress images (of 1,975) where another card is accepted once the image's own card is taken out of the index.
+
+| Run | Change | Threshold | Val right and accepted | Val margin | Stress right | Stress accepted | Own card removed | Minutes |
+|---|---|---|---|---|---|---|---|---|
+| base | 8 epochs, lr 0.0001, random crops from 60%, 224 px | 0.875 | 35/35 | 0.214 | 1,975 | 1,968 | 1 | 8.9 |
+| small-cards | random crops from 30% | 0.897 | 35/35 | 0.190 | 1,975 | 1,964 | 1 | 10.2 |
+| photo-weight-5 | the 21 real training photos shown 5 times | 0.864 | 35/35 | 0.210 | 1,975 | 1,971 | 2 | 8.5 |
+| lr-low | lr 0.00005, 12 epochs | 0.859 | 35/35 | 0.216 | 1,975 | 1,970 | 3 | 12.0 |
+| lr-high | lr 0.0003 | 0.915 | 33/35 | 0.130 | 1,972 | 1,918 | 6 | 8.0 |
+| big-image | 288 px, random crops from 40% | 0.882 | 35/35 | 0.197 | 1,975 | 1,973 | 3 | 11.6 |
+| (v0.4.0, no crop) | | 0.863 | 28/35 | 0.178 | 1,974 | 1,967 | 0 | |
+| (v0.4.0, crop) | | 0.863 | **35/35** | 0.203 | 1,974 | 1,972 | 1 | |
+| (v0.5.0, crop) | 1 wrong card accepted on stress | 0.825 | 35/35 | 0.214 | 1,974 | 1,974 | 12 | |
+
+**Chosen: `base`**, promoted unchanged to `card-matcher-v0.6.0`. The rule was most right-and-accepted on val, then on stress,
+with no wrong card accepted and no more "own card removed" than v0.4.0 with cropping (1). The script's limit was first 0,
+stricter than the story's criterion 7, and chose nothing. It was set to 1 after the runs and before any test photo was
+scored. `base` and `small-cards` pass that limit. `big-image` accepts the most stress images but has 3 there.
+
+**Test photos (41: 26 me01, 15 sv03.5), scored once for v0.6.0.** These photos were already used to compare v0.4.0 with
+v0.5.0, and EV's were in the #73 crop diagnostic that led to this story, so these numbers are optimistic:
+
+| | Right | Right and accepted | Wrong accepted | Margin | Own card removed |
+|---|---|---|---|---|---|
+| v0.4.0 as released (no crop) | 41 | 30 | 0 | 0.191 | 0 |
+| **v0.4.0 with cropping** | 41 | **40** | 0 | 0.218 | 0 |
+| v0.5.0 with cropping | 41 | 41 | 0 | 0.230 | 0 |
+| v0.6.0 | 41 | 39 | 0 | 0.220 | 0 |
+
+- EV's test photos go from 6 to 16 of 16 accepted with v0.4.0. The only photo it still misses is E's Shedinja es_002 (0.856).
+  v0.6.0 misses both of E's Shedinja photos (0.873 and 0.866 against its 0.875 cut-off).
+- v0.5.0 with cropping accepts every test photo, but accepts a wrong card on stress and 12 unindexed ones.
+- The 4 Basic Fighting Energy photos are "unknown" in all four.
+- **The three models with cropping are about tied.** The rows above use each model's own cut-off. At the same 0.863 the
+  test photos accepted are 40 (v0.4.0), 41 (v0.5.0) and 41 (v0.6.0) of 41; at 0.875 they are 39, 40 and 39. No model trained
+  on a val or test photo, but the crop was designed while scoring only v0.4.0, so it may suit that model slightly. Cropping
+  is the one clear gain; new photos would be needed to rank the models.
+- **Fresh photos (2026-12-01, rules fixed beforehand, 16 photos of 7 cards, [docs/FRESH_CHECK.md](docs/FRESH_CHECK.md)):**
+  right and accepted 8 without cropping, **15 with v0.4.1**, 14 v0.5.0 and 12 v0.6.0 at the same 0.863; no wrong card
+  accepted.
+- **Decision (criterion 9): v0.6.0 is not better on stress or test, so it isn't the demo model.** The demo uses
+  **`card-matcher-v0.4.1`**: v0.4.0's exact weights, index and 0.863 cut-off with `crop: true`, the "v0.4.0 with cropping" row.
+  Made with `src/copy_model.py --source card-matcher-v0.4.0 --version card-matcher-v0.4.1 --crop`; v0.4.0 is untouched.
+
+| Field | Value |
+|---|---|
+| Model SHA-256, v0.6.0 | see `training_results.json` (`promoted_from: sweep-story77-base`); ONNX wasn't exported for it |
+| Device | NVIDIA RTX A1000 6 GB, torch 2.15.0+cu132 |
+| Interruption | The laptop slept during run 2, after its last epoch; the saved epochs were used and nothing was retrained |
+| Known limitations | 35 val photos are too few to separate these settings (all but `lr-high` accept all 35). 14 held-out me01 cards, two phones, plastic holders. Cards turned upside down, and a card on a busy background, aren't covered |
+
 ### Completion report: card-matcher-v0.5.0 (2026-11-30), trained on the photos of 5 cards: not recommended
 Same data, seed, epochs and synthetic images as v0.4.0, plus 21 real photos (both phones) of Chi-Yu 031, Corphish 033,
 Frosmoth 043, Raikou 048 and Xerneas 064. Scored on the same held-out photos (14 me01 cards, 46 photos; 30 sv03.5 photos)
@@ -153,6 +218,26 @@ Sideways photos: EV's two sideways Xerneas photos match the wrong card in v0.4.0
 | Model SHA-256 | `ec595067…9cf3c1` |
 | Location | `C:/ml-artifacts/models/card-matcher-v0.5.0/`, results in `C:/ml-artifacts/results/card-matcher-v0.5.0/` |
 | Known limitations | 46 held-out me01 photos, all in plastic holders, from two phones. Differences of one or two photos aren't proof. The test photos have now been looked at to compare models, so a later choice should use new photos. |
+
+## Training on the classroom GPU server (aidev)
+`aidev` (10.254.26.101, user `student`, Ubuntu, RTX 3080 10 GB) trains about 3× faster than the laptop: 163 s against
+536 s for the v0.6.0 settings. Everything lives in `~/eric/poki`: `.venv` (PyTorch 2.15.0+cu132), `code/ml-object-classifier`
+with `data/card-ref`, `artifacts/` and `logs/`. Log in with an SSH key (`ssh-keygen`, then add the public key to
+`~/.ssh/authorized_keys` on aidev). The server has no `python3-venv` package, so the venv was made with `--without-pip`
+and pip added from its PyPI wheel.
+
+```powershell
+# Copy the code and data after changes (from ml-object-classifier on the laptop; photos/ and .cache aren't needed)
+git archive --format=tar HEAD | ssh student@10.254.26.101 "tar -x -C ~/eric/poki/code/ml-object-classifier"
+tar -cf - --exclude=data/card-ref/photos --exclude=data/card-ref/.cache data/card-ref | ssh student@10.254.26.101 "cd ~/eric/poki/code/ml-object-classifier && tar -xf -"
+# Train in the background (keeps running when the laptop sleeps), then follow the log
+ssh student@10.254.26.101 "cd ~/eric/poki/code/ml-object-classifier && MODEL_ARTIFACT_DIR=~/eric/poki/artifacts/models RESULTS_DIR=~/eric/poki/artifacts/results nohup ../../.venv/bin/python src/train_matcher.py > ~/eric/poki/logs/train.log 2>&1 &"
+ssh student@10.254.26.101 "tail -5 ~/eric/poki/logs/train.log"
+# Bring a finished model back for the demo
+scp -r student@10.254.26.101:eric/poki/artifacts/models/<version> C:\ml-artifacts\models```
+Tests there need a scratch folder outside `/tmp`, which is small and has a quota:
+`mkdir -p ~/eric/poki/tmp && ../../.venv/bin/python -m pytest tests --basetemp ~/eric/poki/tmp/pytest`, then delete it. The
+Git check fails there because the copy isn't a Git checkout.
 
 ## Recognising every card (Story #49)
 Real photos only cover the cards someone photographed. `augment.py` now has a `phone-v2` profile (cut-off edges, motion

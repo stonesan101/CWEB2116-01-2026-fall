@@ -89,6 +89,7 @@ def cfg(data_root, tmp_path, monkeypatch):
         "threshold_percentile": 5,
         "fine_tune_epochs": 0,
         "export_onnx": True,
+        "device": "cpu",  # GPU arithmetic isn't bit-identical from run to run
     }
 
 

@@ -22,7 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from card_matcher import CardPredictor, DatasetError, embed, per_card_report  # noqa: E402
 
-REAL_PHOTOS = ("photos", "photos_clean")
+REAL_PHOTOS = ("photos", "photos_clean", "fresh")
 
 
 def _read_rows(csv_path, names):
@@ -49,19 +49,21 @@ def _refuse_trained_photos(predictor, rows, csv_path):
                                "trained on; score it on held-out cards only")
 
 
-def evaluate_model(model_dir, csv_path, batch_size=32):
+def evaluate_model(model_dir, csv_path, batch_size=32, crop=None):
+    """crop: None = the model's own setting (#77)."""
     model_dir, csv_path = Path(model_dir), Path(csv_path)
     if not (model_dir / "matcher.json").is_file():
         raise FileNotFoundError(f"no trained matcher in {model_dir.name}")
     if not csv_path.is_file():
         raise FileNotFoundError(f"{csv_path.name} not found")
     predictor = CardPredictor.load(model_dir)
+    crop = predictor.crop if crop is None else crop
     rows = _read_rows(csv_path, predictor.index.names)
     _refuse_trained_photos(predictor, rows, csv_path)
-    emb = embed(predictor.model, [p for p, _ in rows], predictor.image_size, batch_size)
+    emb = embed(predictor.model, [p for p, _ in rows], predictor.image_size, batch_size, crop)
     report = per_card_report(predictor.index, emb, [c for _, c in rows], predictor.threshold, csv_path.stem)
     return {"model_version": predictor.model_version, "csv": csv_path.name, "images": len(rows),
-            "threshold": round(predictor.threshold, 6), **report}
+            "threshold": round(predictor.threshold, 6), "crop": crop, **report}
 
 
 def main(argv=None):
@@ -69,9 +71,11 @@ def main(argv=None):
     ap.add_argument("--model-dir", required=True, type=Path, action="append",
                     help="repeat to compare models on the same images")
     ap.add_argument("--csv", required=True, type=Path)
+    ap.add_argument("--crop", action=argparse.BooleanOptionalAction, default=None,
+                    help="match the whole photo and the card cut out of it; default: the model's own setting")
     a = ap.parse_args(argv)
     try:
-        reports = [evaluate_model(m, a.csv) for m in a.model_dir]
+        reports = [evaluate_model(m, a.csv, crop=a.crop) for m in a.model_dir]
     except (FileNotFoundError, DatasetError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

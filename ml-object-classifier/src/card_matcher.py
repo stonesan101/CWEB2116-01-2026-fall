@@ -20,15 +20,18 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.nn as nn
-from PIL import Image
+from PIL import Image, ImageOps
 from torchvision import models, transforms
+
+from card_crop import card_views
 
 log = logging.getLogger(__name__)
 MEAN, STD = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]
 AUG_RE = re.compile(r"_aug(\d+)\.\w+$")
 # Real phone photos and the #49 stress set are only ever evaluated on, never trained on. The one
 # exception (#73) is train_photos.csv: photos under photos_clean/train/ of explicitly listed cards.
-NEVER_TRAIN = ("photos", "photos_clean", "stress")
+NEVER_TRAIN = ("photos", "photos_clean", "stress", "fresh")
+FRESH = "fresh"  # #77: photos that only judge finished models; not for training, tuning or testing
 
 
 class DatasetError(Exception):
@@ -132,6 +135,11 @@ def load_dataset(data_root, train_photo_cards=()):
     val = _read_split(root, "val", names, required=False)
     test = _read_split(root, "test", names, required=False)
     stress = _read_split(root, "stress", names, required=False)
+    for split, rows in (("val", val), ("test", test), ("stress", stress)):
+        for path, _ in rows:
+            if path.relative_to(root).parts[0] == FRESH:
+                raise DatasetError(f"{split}.csv: {path.relative_to(root).as_posix()} is under {FRESH}/; fresh photos "
+                                   "only judge finished models")
     _check_no_eval_images_in_train(root, train, {"val": val, "test": test, "stress": stress})
     train_photos = _read_split(root, "train_photos", names, required=False)
     _check_train_photos(root, train_photos, list(train_photo_cards), {"val": val, "test": test})
@@ -206,28 +214,75 @@ def image_transform(image_size):
 
 
 def _open_rgb(path):
+    if isinstance(path, CardCrop):
+        return open_views(path.path, True)[1]
     with Image.open(path) as im:
         return im.convert("RGBA").convert("RGB") if im.mode in ("P", "LA", "RGBA") else im.convert("RGB")
 
 
+@dataclass
+class PhotoViews:
+    """Embeddings of several views per photo (#77): vectors[i] is a view of photo owner[i]."""
+    vectors: np.ndarray
+    owner: list
+
+
+class CardCrop:
+    """A training photo's card cut out (#77); goes where an image path can go in training."""
+
+    def __init__(self, path):
+        self.path = path
+
+
+def open_views(path, crop):
+    """The photo turned the right way up (EXIF), plus its card views when `crop` is on (#77)."""
+    with Image.open(path) as im:
+        im = ImageOps.exif_transpose(im)
+        im = im.convert("RGBA").convert("RGB") if im.mode in ("P", "LA", "RGBA") else im.convert("RGB")
+    return card_views(im) if crop else [im]
+
+
+def _is_photo(path):
+    return "photos_clean" in (path.path if isinstance(path, CardCrop) else path).parts
+
+
+def with_photo_crops(rows):
+    """Training rows plus a cropped copy of every real photo. Sideways cards are left out: nothing
+    says which of the two turns is upright, and the other one would teach upside-down cards."""
+    return rows + [(CardCrop(p), c) for p, c in rows
+                   if _is_photo(p) and len(open_views(p, True)) == 2]
+
+
 @torch.no_grad()
-def embed(model, paths, image_size, batch_size=32):
-    """L2-normalised embeddings (float32, one row per path), computed on the model's device."""
+def embed(model, paths, image_size, batch_size=32, crop=False):
+    """L2-normalised embeddings (float32, one row per path), computed on the model's device.
+
+    With crop (#77), the photos' views as PhotoViews; CardIndex.search keeps each photo's best view.
+    """
     model.eval()
     device = _device_of(model)
     tf = image_transform(image_size)
-    out = []
+    out, owner = [], []
     for i in range(0, len(paths), batch_size):
-        batch = torch.stack([tf(_open_rgb(p)) for p in paths[i:i + batch_size]])
+        if crop:
+            views = [(n, v) for n, p in enumerate(paths[i:i + batch_size], start=i) for v in open_views(p, True)]
+            owner += [n for n, _ in views]
+            batch = torch.stack([tf(v) for _, v in views])
+        else:
+            batch = torch.stack([tf(_open_rgb(p)) for p in paths[i:i + batch_size]])
         out.append(nn.functional.normalize(model(batch.to(device)), dim=1).cpu().numpy())
-    return np.concatenate(out).astype(np.float32)
+    vectors = np.concatenate(out).astype(np.float32)
+    return PhotoViews(vectors, owner) if crop else vectors
 
 
-def fine_tune(model, rows, epochs, image_size, batch_size=32, lr=1e-4, seed=42, checkpoint=None):
+def fine_tune(model, rows, epochs, image_size, batch_size=32, lr=1e-4, seed=42, checkpoint=None,
+              crop_scale_min=0.6, photo_weight=1):
     """Train the backbone to tell the cards apart (temporary linear head over card ids).
 
     Uses random crops, rotation and color jitter on top of the #17 augmented images.
     The head is thrown away afterwards; only the backbone's embeddings are used.
+    crop_scale_min: smallest part of an image a random crop may keep; photo_weight: how many times each
+    real photo is shown per epoch (#77).
     Trains on the model's device. With a checkpoint (#74), progress is saved after every epoch and a
     run that was interrupted continues after its last finished one; shuffling and augmentation draw
     from CPU generators whose state is saved too, so the result doesn't depend on the interruption.
@@ -237,6 +292,7 @@ def fine_tune(model, rows, epochs, image_size, batch_size=32, lr=1e-4, seed=42, 
         return []
     state = checkpoint.load() if checkpoint else None  # may refuse, so before the slow work
     device = _device_of(model)
+    rows = rows + [r for r in rows if _is_photo(r[0])] * (int(photo_weight) - 1)
     cards = sorted({c for _, c in rows})
     targets = torch.tensor([cards.index(c) for _, c in rows])
     with torch.no_grad():
@@ -244,7 +300,7 @@ def fine_tune(model, rows, epochs, image_size, batch_size=32, lr=1e-4, seed=42, 
     torch.manual_seed(seed)
     head = nn.Linear(dim, len(cards)).to(device)
     tf = transforms.Compose([
-        transforms.RandomResizedCrop(image_size, scale=(0.6, 1.0), ratio=(0.6, 1.4)),
+        transforms.RandomResizedCrop(image_size, scale=(crop_scale_min, 1.0), ratio=(0.6, 1.4)),
         transforms.RandomRotation(10),
         transforms.ColorJitter(0.3, 0.3, 0.3),
         transforms.ToTensor(),
@@ -303,8 +359,12 @@ class CardIndex:
 
     def search(self, queries, k=5):
         """Per query: the top-k [(card_id, score)], best first."""
-        sims = np.atleast_2d(queries) @ self.embeddings.T
+        views = isinstance(queries, PhotoViews)
+        sims = np.atleast_2d(queries.vectors if views else queries) @ self.embeddings.T
         per_card = np.stack([sims[:, self._cols[c]].max(axis=1) for c in self.cards], axis=1)
+        if views:
+            owner = np.asarray(queries.owner)
+            per_card = np.stack([per_card[owner == n].max(axis=0) for n in range(owner.max() + 1)])
         order = np.argsort(-per_card, axis=1, kind="stable")[:, :k]
         return [[(self.cards[j], float(per_card[q, j])) for j in row] for q, row in enumerate(order)]
 
@@ -447,7 +507,9 @@ def pick_threshold(correct_scores, wrong_scores, percentile):
 
 
 class CardPredictor:
-    def __init__(self, model, index, image_size, threshold, model_version="", train_photo_cards=()):
+    def __init__(self, model, index, image_size, threshold, model_version="", train_photo_cards=(),
+                 crop=False):
+        self.crop = bool(crop)  # match the whole photo and the card cut out of it (#77)
         self.train_photo_cards = list(train_photo_cards)  # cards whose real photos it was trained on (#73)
         self.model, self.index = model, index
         self.image_size, self.threshold, self.model_version = image_size, threshold, model_version
@@ -459,10 +521,10 @@ class CardPredictor:
         model = build_backbone(meta["architecture"], pretrained=False)
         model.load_state_dict(torch.load(folder / "backbone.pt", map_location="cpu", weights_only=True))
         return cls(model.eval(), CardIndex.load(folder), meta["image_size"], meta["threshold"],
-                   meta["model_version"], meta.get("train_photo_cards", []))
+                   meta["model_version"], meta.get("train_photo_cards", []), meta.get("crop", False))
 
     def predict(self, image_path, k=5):
-        query = embed(self.model, [image_path], self.image_size)
+        query = embed(self.model, [image_path], self.image_size, crop=self.crop)
         ranked = self.index.search(query, k)[0]
         top = [{"card_id": c, "name": self.index.names.get(c, ""), "score": round(s, 6)} for c, s in ranked]
         card_id = top[0]["card_id"] if top[0]["score"] >= self.threshold else "unknown"

@@ -260,7 +260,7 @@ def test_http_round_trip_on_loopback(service, loopback_only):
 def test_readme_explains_demo_startup():
     text = (ROOT.parent / "README.md").read_text(encoding="utf-8")
     section = text.split("## Card recognition demo", 1)[1].split("\n## ", 1)[0]
-    for word in ("serve_matcher.py", "MODEL_DIR", "card-matcher-v0.4.0", "CARD_MATCHER_URL",
+    for word in ("serve_matcher.py", "MODEL_DIR", "card-matcher-v0.4.1", "CARD_MATCHER_URL",
                  "dart run auth_server/bin/server.dart", "flutter run"):
         assert word in section, word
 

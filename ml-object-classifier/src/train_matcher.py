@@ -40,7 +40,7 @@ from card_matcher import DeviceError, pick_device  # noqa: E402
 from checkpoint import CheckpointError, TrainCheckpoint, data_fingerprint  # noqa: E402
 from card_matcher import (CardIndex, DatasetError, build_backbone, embed, evaluate,  # noqa: E402
                           fine_tune, load_dataset, per_card_report, per_set_report, pick_threshold,
-                          set_of)
+                          set_of, with_photo_crops)
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 log = logging.getLogger("train_matcher")
@@ -128,7 +128,8 @@ def _open_checkpoint(cfg, ds, folder, fresh):
         return None
     fingerprint = {key: cfg.get(key, default) for key, default in (
         ("architecture", "resnet18"), ("pretrained", True), ("image_size", 224), ("batch_size", 32),
-        ("seed", 42), ("learning_rate", 1e-4), ("fine_tune_epochs", 0))}
+        ("seed", 42), ("learning_rate", 1e-4), ("fine_tune_epochs", 0),
+        ("crop", False), ("crop_scale_min", 0.6), ("photo_weight", 1))}
     fingerprint["training_images"] = data_fingerprint(ds.splits["train"], Path(cfg["data_root"]))[:12]
     checkpoint = TrainCheckpoint(folder, fingerprint)
     if fresh:
@@ -162,16 +163,20 @@ def train(cfg, overwrite=False, fresh=False):
     model = build_backbone(cfg.get("architecture", "resnet18"), cfg.get("pretrained", True)).to(device)
     checkpoint = _open_checkpoint(cfg, ds, model_dir.parent / "checkpoints" / version, fresh)
     epochs = int(cfg.get("fine_tune_epochs", 0))
-    history = fine_tune(model, ds.splits["train"], epochs, size, batch,
-                        cfg.get("learning_rate", 1e-4), cfg.get("seed", 42), checkpoint)
+    crop = bool(cfg.get("crop", False))
+    train_rows = with_photo_crops(ds.splits["train"]) if crop else ds.splits["train"]
+    history = fine_tune(model, train_rows, epochs, size, batch,
+                        cfg.get("learning_rate", 1e-4), cfg.get("seed", 42), checkpoint,
+                        cfg.get("crop_scale_min", 0.6), cfg.get("photo_weight", 1))
     if checkpoint:
         start -= checkpoint.seconds_before  # training_seconds also counts the passes of an interrupted run
 
     def embed_split(split):
         rows = ds.splits[split]
-        return embed(model, [p for p, _ in rows], size, batch), [c for _, c in rows]
+        return embed(model, [p for p, _ in rows], size, batch, crop), [c for _, c in rows]
 
-    train_emb, train_labels = embed_split("train")
+    train_labels = [c for _, c in train_rows]
+    train_emb = embed(model, [p for p, _ in train_rows], size, batch)
     index = CardIndex(train_emb, train_labels, {c: ds.names[c] for c in sorted(set(train_labels))})
     log.info("Indexed %d training images", len(train_labels))
 
@@ -185,15 +190,20 @@ def train(cfg, overwrite=False, fresh=False):
     log.info("Validation: top-1 %.4f, top-5 %.4f, threshold %.4f (%s)",
              val["top1"], val["top5"], threshold, threshold_source)
 
-    test_emb, test_labels = embed_split("test")
-    test = evaluate(index, test_emb, test_labels)
-    unknown = sum(s < threshold for s in test["correct_scores"])
-    log.info("Test: top-1 %.4f, top-5 %.4f, %d correct matches below the threshold",
-             test["top1"], test["top5"], unknown)
+    test_results = {}
+    if not cfg.get("skip_test"):  # parameter runs never look at the test photos (#77)
+        test_emb, test_labels = embed_split("test")
+        test = evaluate(index, test_emb, test_labels)
+        unknown = sum(s < threshold for s in test["correct_scores"])
+        log.info("Test: top-1 %.4f, top-5 %.4f, %d correct matches below the threshold",
+                 test["top1"], test["top5"], unknown)
+        test_results = {"test_top1": round(test["top1"], 4), "test_top5": round(test["top5"], 4),
+                        "test_by_set": per_set_report(test, test_labels, threshold),
+                        "test_misses": test["misses"], "test_correct_but_unknown": unknown}
 
     stress = {}
     if ds.stress:
-        stress_emb = embed(model, [p for p, _ in ds.stress], size, batch)
+        stress_emb = embed(model, [p for p, _ in ds.stress], size, batch, crop)
         stress = per_card_report(index, stress_emb, [c for _, c in ds.stress], threshold, "stress")
         log.info("Stress: top-1 %.4f, top-5 %.4f, %d weak cards", stress["stress_top1"],
                  stress["stress_top5"], len(stress["stress_weak_cards"]))
@@ -207,7 +217,7 @@ def train(cfg, overwrite=False, fresh=False):
     index.save(model_dir)
     onnx_name = _export_onnx(model, size, model_dir / "backbone.onnx") if cfg.get("export_onnx", True) else None
     meta = {"model_version": version, "architecture": cfg.get("architecture", "resnet18"), "image_size": size,
-            "threshold": threshold, "train_photo_cards": train_photo_cards, "embedding": "L2-normalised, cosine similarity", "onnx": onnx_name,
+            "threshold": threshold, "crop": crop, "train_photo_cards": train_photo_cards, "embedding": "L2-normalised, cosine similarity", "onnx": onnx_name,
             "mean": [0.485, 0.456, 0.406], "std": [0.229, 0.224, 0.225]}
     (model_dir / "matcher.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     _secure_files(model_dir)
@@ -236,14 +246,14 @@ def train(cfg, overwrite=False, fresh=False):
         "train_photo_cards": train_photo_cards,
         "val_top1": round(val["top1"], 4),
         "val_top5": round(val["top5"], 4),
-        "test_top1": round(test["top1"], 4),
-        "test_top5": round(test["top5"], 4),
+        "crop": crop,
+        "crop_scale_min": cfg.get("crop_scale_min", 0.6),
+        "photo_weight": cfg.get("photo_weight", 1),
+        "learning_rate": cfg.get("learning_rate", 1e-4),
+        **test_results,
         "val_by_set": per_set_report(val, val_labels, threshold),
-        "test_by_set": per_set_report(test, test_labels, threshold),
         "threshold": round(threshold, 6),
         "threshold_source": threshold_source,
-        "test_misses": test["misses"],
-        "test_correct_but_unknown": unknown,
         **stress,
         "training_seconds": round(time.time() - start, 1),
         "peak_memory_mb": _peak_memory_mb(),
