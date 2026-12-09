@@ -10,6 +10,7 @@ import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
 import 'auth_token.dart';
 import 'card_matcher.dart';
 import 'db_config.dart';
+import 'health.dart';
 import 'history.dart';
 import 'identify.dart';
 import 'mysql_user_store.dart';
@@ -27,6 +28,9 @@ late final UserStore _userStore;
 /// Stores scans when DB_HOST is set (Story #55), otherwise null.
 late final SaveScan? _saveScan;
 
+/// GET /api/health: server, database and card matcher status (Story #54).
+late final HealthService _health;
+
 /// Guests can scan without logging in, at most 10 times a minute (Story #48).
 final _guestLimiter = GuestRateLimiter();
 
@@ -35,7 +39,7 @@ late final Handler _history;
 
 // Routing
 final _router = Router()
-  ..get('/health', _healthHandler)
+  ..get('/api/health', (Request req) => _health.handle(req))
   ..get('/', _rootHandler)
   ..get('/echo/<message>', _echoHandler)
   ..post('/register', _registerHandler)
@@ -49,10 +53,6 @@ final _router = Router()
       classify: _classifyCard,
       saveScan: _saveScan,
       guestLimiter: _guestLimiter));
-
-Response _healthHandler(Request req) {
-  return Response.ok(jsonEncode({'status': 'healthy'}));
-}
 
 Response _rootHandler(Request req) {
   return Response.ok(jsonEncode({'message': 'Hello, World!'})); // Boot up placeholder text
@@ -297,6 +297,8 @@ void main(List<String> args) async {
   final env = loadEnv(
       Platform.environment, File.fromUri(Platform.script.resolve('../.env')));
   final DbConfig? db;
+  // Checked by GET /api/health only when DB_HOST is set (Story #54).
+  DependencyCheck? databaseCheck;
   try {
     db = DbConfig.fromEnv(env);
   } on FormatException catch (e) {
@@ -324,10 +326,25 @@ void main(List<String> args) async {
       exit(1);
     }
     _userStore = store;
+    databaseCheck = () async {
+      await store.ping();
+      return const DependencyResult(CheckState.ok);
+    };
     _saveScan = ScanSaver(uploads, MySqlScanStore(db)).save;
     stderr.writeln('Users: MySQL $db');
     _history = historyHandler(_jwtSecret, MySqlHistoryStore(db), uploads);
   }
+
+  // The card matcher only counts for /api/health when CARD_MATCHER_URL is set;
+  // otherwise it's "not_configured" (Story #54).
+  final matcherConfigured =
+      (Platform.environment['CARD_MATCHER_URL'] ?? '').trim().isNotEmpty;
+  _health = HealthService(
+    database: databaseCheck,
+    cardMatcher: matcherConfigured ? cardMatcherHealthCheck(matcherUrl) : null,
+    // e.g. "Health: degraded: card scanning unavailable (card matcher down)"
+    log: stderr.writeln,
+  );
 
   final server = await serve(handler, ip, port);
   // server_test.dart's setUp() waits on the first stdout line to know the

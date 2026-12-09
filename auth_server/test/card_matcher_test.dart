@@ -12,6 +12,7 @@ import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
 
 import '../bin/card_matcher.dart';
+import '../bin/health.dart';
 import '../bin/identify.dart';
 
 final _secret = SecretKey('test-secret');
@@ -247,6 +248,46 @@ void main() {
               bytes: Uint8List.fromList(utf8.encode('hello')), type: 'image/jpeg'));
       expect(status, 415);
       expect(matcher.requests, isEmpty);
+    });
+  });
+
+  group('cardMatcherHealthCheck for GET /api/health (#54)', () {
+    final base = Uri.parse('http://matcher.test:8765');
+
+    DependencyCheck checkWith(MockClientHandler handler) =>
+        cardMatcherHealthCheck(base, client: MockClient(handler));
+
+    test('M1 up: calls GET /health and returns ok with the model version',
+        () async {
+      late http.Request sent;
+      final result = await checkWith((request) async {
+        sent = request;
+        return http.Response(
+            jsonEncode({'status': 'ok', 'modelVersion': 'card-matcher-v0.3.0'}),
+            200);
+      })();
+
+      expect(sent.method, 'GET');
+      expect(sent.url.toString(), 'http://matcher.test:8765/health');
+      expect(result.state, CheckState.ok);
+      expect(result.modelVersion, 'card-matcher-v0.3.0');
+    });
+
+    test('M2 an error status, bad JSON or a non-ok status throws', () async {
+      for (final response in [
+        http.Response('oops', 500),
+        http.Response('not json', 200),
+        http.Response(jsonEncode({'status': 'loading'}), 200),
+      ]) {
+        await expectLater(checkWith((_) async => response)(), throwsA(anything));
+      }
+    });
+
+    test('M3 no connection throws', () async {
+      await expectLater(
+        checkWith((_) async => throw http.ClientException('refused'))(),
+        throwsA(anything),
+      );
     });
   });
 }

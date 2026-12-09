@@ -13,6 +13,7 @@ import 'package:flutter_application_1/services/card_details_api.dart';
 import 'package:flutter_application_1/widgets/spinning_poke_ball.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'fakes/fake_health.dart';
 
 /// A valid 1x1 PNG standing in for the captured photo (fake data).
 final Uint8List fakePhoto = base64Decode(
@@ -81,6 +82,7 @@ Future<RouteOutcome> openResult(
   await tester.pumpWidget(ObjectScannerApp(
     baseUrl: 'http://localhost:8080',
     cardDetailsLoader: loader ?? (_) async => pikachu,
+    healthChecker: serverDown,
   ));
   await tester.pump(const Duration(seconds: 1));
 

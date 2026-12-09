@@ -4,6 +4,7 @@ import 'package:flutter_application_1/models/app_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'fakes/fake_health.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -57,6 +58,7 @@ void main() {
       ObjectScannerApp(
         baseUrl: 'http://localhost:8080',
         preferences: preferences,
+        healthChecker: serverDown,
       ),
     );
     await tester.pump(const Duration(seconds: 1));

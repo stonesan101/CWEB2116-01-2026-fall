@@ -16,16 +16,31 @@ void main() {
       HealthApi(baseUrl: baseUrl, client: MockClient(handler), timeout: timeout);
 
   group('HealthApi', () {
-    test('healthy server returns healthy and calls GET /health', () async {
+    test('healthy server returns healthy and calls GET /api/health', () async {
       late http.Request sent;
       final api = apiWith((request) async {
         sent = request;
-        return http.Response('{"status":"healthy"}', 200);
+        return http.Response('{"status":"ok"}', 200);
       });
 
       expect(await api.check(), HealthStatus.healthy);
       expect(sent.method, 'GET');
-      expect(sent.url.toString(), 'http://localhost:8080/health');
+      expect(sent.url.toString(), 'http://localhost:8080/api/health');
+    });
+
+    test('503 "degraded" (a dependency is down) counts as not healthy',
+        () async {
+      // Decision for #54: the app keeps showing "Offline mode" when the server
+      // is up but the database or card matcher isn't. The server logs which
+      // feature is unavailable instead.
+      final api = apiWith(
+        (_) async => http.Response(
+          '{"status":"degraded","version":"1.0.0","checks":'
+          '{"database":"ok","cardMatcher":"down","modelVersion":null}}',
+          503,
+        ),
+      );
+      expect(await api.check(), HealthStatus.invalidResponse);
     });
 
     test('server error returns invalidResponse', () async {
@@ -38,7 +53,7 @@ void main() {
       expect(await api.check(), HealthStatus.invalidResponse);
     });
 
-    test('JSON without "status": "healthy" returns invalidResponse', () async {
+    test('JSON without "status": "ok" returns invalidResponse', () async {
       final api = apiWith((_) async => http.Response('{}', 200));
       expect(await api.check(), HealthStatus.invalidResponse);
     });
