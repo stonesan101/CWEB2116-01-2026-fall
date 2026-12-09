@@ -9,6 +9,8 @@ import '../../models/user_session.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/spinning_poke_ball.dart';
 
+import '../../services/health_api.dart';
+
 /// Dashboard: user status, the main scan action and recent scans.
 /// History and Settings live in the bottom navigation bar. Runs entirely on
 /// local data, no backend needed.
@@ -18,11 +20,13 @@ class HomeScreen extends StatefulWidget {
     required this.authService,
     required this.session,
     required this.preferences,
+    required this.healthChecker,
     required this.onOpenSettings,
   });
 
   final AuthService authService;
   final UserSession session;
+  final HealthChecker healthChecker;
 
   /// The Animations switch in Settings turns the dashboard motion off.
   final AppPreferences preferences;
@@ -56,11 +60,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// screen instance (didChangeDependencies can run on every rebuild).
   bool _signOutMessageShown = false;
 
+  /// Result of the backend health check (#10). Null until it answers.
+  HealthStatus? _health;
+
   @override
   void initState() {
     super.initState();
 
     _authState = _loadAuthState();
+    _checkHealth();
     widget.preferences.addListener(_onPreferencesChanged);
 
     _animationController = AnimationController(
@@ -76,6 +84,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       vsync: this,
       duration: const Duration(milliseconds: 700),
     );
+  }
+
+  /// Asks the backend once whether it is reachable. Logs only the result.
+  Future<void> _checkHealth() async {
+    final status = await widget.healthChecker();
+    debugPrint('Backend health: ${status.name}');
+    if (!mounted) return;
+    setState(() => _health = status);
   }
 
   Future<({bool loggedIn, String? name})> _loadAuthState() async {
@@ -199,7 +215,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         ? (resolvedName ?? widget.session.displayName)
                         : 'Guest',
                     isSignedIn: reallySignedIn,
-                    isOffline: widget.session.isOffline,
+                    isOffline: _health != HealthStatus.healthy,
                   );
 
                   return _UserStatusCard(

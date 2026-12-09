@@ -5,6 +5,7 @@ Pokémon Card Scanner App
 
 - [Camera upload to the identify API](docs/camera-upload.md): how to run and test Story #15
 - [Stories6_14_How_To_Run_And_Test.docx](https://github.com/user-attachments/files/33781144/Stories6_14_How_To_Run_And_Test.docx): how to run and test login registration UI and JWT tokens
+- [App configuration and health check](docs/app-config.md): server addresses, config files and the backend health check (Story #10)
 
 ## Card recognition demo
 
@@ -27,7 +28,8 @@ It prints `Card matcher card-matcher-v0.4.1 listening on http://127.0.0.1:8765`.
 `MATCHER_HOST` and `MATCHER_PORT` change where it listens.
 
 **2. auth_server** (Dart). `CARD_MATCHER_URL` is where the service listens (default `http://127.0.0.1:8765`).
-Accounts are kept in memory, so a restart wipes them; register again after each restart.
+Accounts are kept in memory (a restart wipes them) unless MySQL is set up: see
+[Connecting the API](docs/database.md#connecting-the-api-story-12) (Story #12).
 
 ```powershell
 $env:CARD_MATCHER_URL = "http://127.0.0.1:8765"
@@ -41,10 +43,10 @@ user to try again.
 
 ```powershell
 adb reverse tcp:8080 tcp:8080
-flutter run
+flutter run --dart-define-from-file=config/dev.json
 ```
 
-Log in, tap Start Scanning, frame a card and tap Find Card. The Result screen shows the card's picture, name, set,
+Tap Start Scanning (no login needed), frame a card and tap Find Card. The Result screen shows the card's picture, name, set,
 number and confidence from `https://api.tcgdex.net/v2/en/cards/<cardId>`. A card scoring below the model's unknown
 threshold shows "We couldn't recognise this card" with Retake. To scan without a real card on the emulator, start it
 with a card photo on the virtual-scene wall:

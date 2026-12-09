@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:io' show HeaderValue, stderr;
+import 'dart:io' show HeaderValue, HttpConnectionInfo, stderr;
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -59,30 +59,86 @@ class ClassifierUnavailable implements Exception {
 typedef ImageClassifier = Future<Classification> Function(
     Uint8List bytes, String contentType);
 
+/// Stores a signed-in user's scan and returns its id (Story #55). [email]
+/// comes from the verified token.
+typedef SaveScan = Future<int> Function({
+  required String email,
+  required Uint8List image,
+  required String contentType,
+  required Classification result,
+});
+
 /// Fallback when no classifier is passed (tests). server.dart passes
 /// [cardMatcherClassifier] from card_matcher.dart instead (Story #53).
 Future<Classification> unclassified(Uint8List bytes, String contentType) async =>
     const Classification(label: 'unclassified', confidence: 0);
 
+/// Limits how often one client can identify cards without logging in
+/// (Story #48). A fixed window per client key, kept in memory.
+class GuestRateLimiter {
+  GuestRateLimiter({
+    this.maxRequests = 10,
+    this.window = const Duration(minutes: 1),
+    DateTime Function()? clock,
+  }) : _now = clock ?? DateTime.now;
+
+  final int maxRequests;
+  final Duration window;
+  final DateTime Function() _now;
+  final _windows = <String, ({DateTime start, int count})>{};
+
+  /// Counts one request from [clientKey]; false when it is over the limit.
+  bool allow(String clientKey) {
+    final now = _now();
+    // Forget finished windows so the map can't grow without bound.
+    _windows.removeWhere((_, w) => now.difference(w.start) >= window);
+    final current = _windows[clientKey];
+    if (current == null) {
+      _windows[clientKey] = (start: now, count: 1);
+      return true;
+    }
+    if (current.count >= maxRequests) return false;
+    _windows[clientKey] = (start: current.start, count: current.count + 1);
+    return true;
+  }
+}
+
 /// `POST /api/identify`: takes one image in the multipart field "image",
 /// validates it and returns a structured identification result.
 ///
-/// The image is only held in memory and the client's filename is never used,
-/// so nothing the client sends can choose a path on the server.
+/// A token is optional so guests can scan (Story #48), but a token that is
+/// sent must be valid. Guest requests are limited by [guestLimiter].
+///
+/// The client's filename is never used, so nothing the client sends can choose
+/// a path on the server. With [saveScan] a signed-in user's scan is stored
+/// after it is identified; if that fails the card is still returned, with a
+/// null `scanId` (Story #55). Guest scans are only held in memory.
 Future<Response> handleIdentify(
   Request request,
   SecretKey jwtSecret, {
   int maxImageBytes = defaultMaxImageBytes,
   ImageClassifier classify = unclassified,
+  SaveScan? saveScan,
+  GuestRateLimiter? guestLimiter,
 }) async {
   final authHeader = request.headers['authorization'];
-  if (authHeader == null || !authHeader.startsWith('Bearer ')) {
-    return _error(401, 'AUTH_REQUIRED', 'A bearer token is required.');
-  }
-  try {
-    JWT.verify(authHeader.substring(7), jwtSecret);
-  } on JWTException {
-    return _error(401, 'AUTH_INVALID', 'The bearer token is invalid or expired.');
+  String? email; // stays null for a guest
+  if (authHeader == null) {
+    if (guestLimiter != null && !guestLimiter.allow(_clientKey(request))) {
+      return _error(429, 'RATE_LIMITED',
+          'Too many scans. Please wait a minute, or log in to keep scanning.');
+    }
+  } else {
+    if (!authHeader.startsWith('Bearer ')) {
+      return _error(401, 'AUTH_INVALID', 'The bearer token is invalid or expired.');
+    }
+    try {
+      final payload = JWT.verify(authHeader.substring(7), jwtSecret).payload;
+      final claim = payload is Map ? payload['email'] : null;
+      if (claim is String) email = claim;
+    } on JWTException {
+      return _error(401, 'AUTH_INVALID', 'The bearer token is invalid or expired.');
+    }
   }
 
   final maxBodyBytes = maxImageBytes + _multipartOverheadBytes;
@@ -147,10 +203,22 @@ Future<Response> handleIdentify(
     stderr.writeln('identify: classifier failed: $e');
     return _unavailable();
   }
+
+  int? scanId;
+  if (saveScan != null && email != null) {
+    try {
+      scanId = await saveScan(
+          email: email, image: image, contentType: detectedType, result: result);
+    } catch (e) {
+      // The user still gets their card; the details are for the log only.
+      stderr.writeln('identify: scan not saved: $e');
+    }
+  }
   return _json(200, {
     'success': true,
     'data': {
       'id': _newId(),
+      'scanId': scanId,
       'contentType': detectedType,
       'sizeBytes': image.length,
       'result': result.toJson(),
@@ -177,6 +245,13 @@ String? detectImageType(List<int> bytes) {
     return 'image/webp';
   }
   return null;
+}
+
+/// The caller's IP address, used to rate limit guests. Requests built in
+/// tests have no connection, so they share one key.
+String _clientKey(Request request) {
+  final info = request.context['shelf.io.connection_info'];
+  return info is HttpConnectionInfo ? info.remoteAddress.address : 'unknown';
 }
 
 String? _multipartBoundary(String? contentType) {

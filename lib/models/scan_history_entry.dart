@@ -17,8 +17,8 @@ class ScanHistoryEntry {
   final ScanResult result;
   final DateTime scannedAt;
 
-  /// Thumbnail bytes, already fetched by the repository (an authenticated
-  /// request), so the UI never loads an image URL itself.
+  /// Photo bytes when they are already in memory; otherwise the repository
+  /// fetches them, so the UI never loads an image URL itself.
   final Uint8List? thumbnail;
 }
 
