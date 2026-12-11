@@ -20,14 +20,18 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.nn as nn
-from PIL import Image
+from PIL import Image, ImageOps
 from torchvision import models, transforms
+
+from card_crop import card_views
 
 log = logging.getLogger(__name__)
 MEAN, STD = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]
 AUG_RE = re.compile(r"_aug(\d+)\.\w+$")
-# Real phone photos and the #49 stress set are only ever evaluated on, never trained on.
-NEVER_TRAIN = ("photos", "photos_clean", "stress")
+# Real phone photos and the #49 stress set are only ever evaluated on, never trained on. The one
+# exception (#73) is train_photos.csv: photos under photos_clean/train/ of explicitly listed cards.
+NEVER_TRAIN = ("photos", "photos_clean", "stress", "fresh")
+FRESH = "fresh"  # #77: photos that only judge finished models; not for training, tuning or testing
 
 
 class DatasetError(Exception):
@@ -42,6 +46,7 @@ class CardDataset:
     manifest_sha256: str
     stress: list = field(default_factory=list)  # [(path, card id)] from stress.csv (#49), never trained on
     augment: dict = field(default_factory=dict)  # augment.json: profile, variants_per_card, seed
+    train_photos: int = 0  # real photos in train, from train_photos.csv (#73)
 
 
 def _read_split(root, split, names, required):
@@ -96,8 +101,29 @@ def _check_no_eval_images_in_train(root, train, others):
             raise DatasetError(f"train.csv line {line}: {rel} is also in {elsewhere[path.resolve()]}.csv")
 
 
-def load_dataset(data_root):
-    """Read and check manifest.csv and train/val/test.csv from the #17 data root."""
+def _check_train_photos(root, rows, allowed_cards, held_out):
+    """Real photos may be trained on only for the listed cards, and those cards are never held out (#73)."""
+    held = {card_id: split for split, split_rows in held_out.items() for path, card_id in split_rows}
+    for line, (path, card_id) in enumerate(rows, start=2):
+        rel = path.relative_to(root).as_posix()
+        if card_id not in allowed_cards:
+            raise DatasetError(f"train_photos.csv line {line}: {card_id} is not in train_photo_cards; its photos "
+                               "are only for evaluation, never training")
+        if path.resolve().parent != (root / "photos_clean" / "train" / card_id).resolve():
+            raise DatasetError(f"train_photos.csv line {line}: {rel} is not under photos_clean/train/{card_id}/")
+        if card_id in held:
+            raise DatasetError(f"train_photos.csv line {line}: {card_id} is also in {held[card_id]}.csv")
+    for card_id in allowed_cards:
+        if card_id not in {c for _, c in rows}:
+            raise DatasetError(f"train_photo_cards: {card_id} has no photos in train_photos.csv; list it under "
+                               "photos.train_cards in dataset.yaml and run check_photos.py")
+
+
+def load_dataset(data_root, train_photo_cards=()):
+    """Read and check manifest.csv and train/val/test.csv from the #17 data root.
+
+    train_photo_cards: the only cards whose real photos (train_photos.csv) may be trained on (#73).
+    """
     root = Path(data_root)
     manifest = root / "manifest.csv"
     if not manifest.exists():
@@ -109,7 +135,15 @@ def load_dataset(data_root):
     val = _read_split(root, "val", names, required=False)
     test = _read_split(root, "test", names, required=False)
     stress = _read_split(root, "stress", names, required=False)
+    for split, rows in (("val", val), ("test", test), ("stress", stress)):
+        for path, _ in rows:
+            if path.relative_to(root).parts[0] == FRESH:
+                raise DatasetError(f"{split}.csv: {path.relative_to(root).as_posix()} is under {FRESH}/; fresh photos "
+                                   "only judge finished models")
     _check_no_eval_images_in_train(root, train, {"val": val, "test": test, "stress": stress})
+    train_photos = _read_split(root, "train_photos", names, required=False)
+    _check_train_photos(root, train_photos, list(train_photo_cards), {"val": val, "test": test})
+    train = train + train_photos
 
     # No real photos yet: hold out augmented variants so there is still something to measure.
     eval_source = "real_photos"
@@ -125,18 +159,34 @@ def load_dataset(data_root):
     aug_file = root / "augment.json"
     augment = json.loads(aug_file.read_text(encoding="utf-8")) if aug_file.exists() else {}
     return CardDataset({"train": train, "val": val, "test": test}, names, eval_source,
-                       hashlib.sha256(manifest.read_bytes()).hexdigest(), stress, augment)
+                       hashlib.sha256(manifest.read_bytes()).hexdigest(), stress, augment, len(train_photos))
 
 
-def build_backbone(architecture="resnet18", pretrained=True):
-    """The ResNet with its classification head replaced by identity: image -> embedding."""
+ARCHITECTURES = ("resnet18", "resnet34", "resnet50")
+
+
+def check_network(architecture="resnet18", embed_dim=None):
+    """Stop on a network this project doesn't support (#79), before any work."""
+    if architecture not in ARCHITECTURES:
+        raise DatasetError(f"architecture {architecture!r}: use one of {', '.join(ARCHITECTURES)}")
+    if embed_dim is not None and (isinstance(embed_dim, bool) or not isinstance(embed_dim, int) or embed_dim <= 0):
+        raise DatasetError(f"embed_dim {embed_dim!r}: use a positive whole number, or leave it out")
+
+
+def build_backbone(architecture="resnet18", pretrained=True, embed_dim=None):
+    """The ResNet with its classification head replaced: image -> embedding (the card's fingerprint).
+
+    Without embed_dim the head is removed and the fingerprint is the backbone's output (512 for ResNet-18 and -34,
+    2048 for ResNet-50). With it, a linear layer projects that to embed_dim numbers (#79).
+    """
+    check_network(architecture, embed_dim)
     ctor = getattr(models, architecture)
     try:
         model = ctor(weights="DEFAULT" if pretrained else None)
     except Exception as e:  # e.g. offline
         log.warning("Could not load pretrained weights (%s); using random init", type(e).__name__)
         model = ctor(weights=None)
-    model.fc = nn.Identity()
+    model.fc = nn.Linear(model.fc.in_features, embed_dim) if embed_dim else nn.Identity()
     return model.eval()
 
 
@@ -180,28 +230,75 @@ def image_transform(image_size):
 
 
 def _open_rgb(path):
+    if isinstance(path, CardCrop):
+        return open_views(path.path, True)[1]
     with Image.open(path) as im:
         return im.convert("RGBA").convert("RGB") if im.mode in ("P", "LA", "RGBA") else im.convert("RGB")
 
 
+@dataclass
+class PhotoViews:
+    """Embeddings of several views per photo (#77): vectors[i] is a view of photo owner[i]."""
+    vectors: np.ndarray
+    owner: list
+
+
+class CardCrop:
+    """A training photo's card cut out (#77); goes where an image path can go in training."""
+
+    def __init__(self, path):
+        self.path = path
+
+
+def open_views(path, crop):
+    """The photo turned the right way up (EXIF), plus its card views when `crop` is on (#77)."""
+    with Image.open(path) as im:
+        im = ImageOps.exif_transpose(im)
+        im = im.convert("RGBA").convert("RGB") if im.mode in ("P", "LA", "RGBA") else im.convert("RGB")
+    return card_views(im) if crop else [im]
+
+
+def _is_photo(path):
+    return "photos_clean" in (path.path if isinstance(path, CardCrop) else path).parts
+
+
+def with_photo_crops(rows):
+    """Training rows plus a cropped copy of every real photo. Sideways cards are left out: nothing
+    says which of the two turns is upright, and the other one would teach upside-down cards."""
+    return rows + [(CardCrop(p), c) for p, c in rows
+                   if _is_photo(p) and len(open_views(p, True)) == 2]
+
+
 @torch.no_grad()
-def embed(model, paths, image_size, batch_size=32):
-    """L2-normalised embeddings (float32, one row per path), computed on the model's device."""
+def embed(model, paths, image_size, batch_size=32, crop=False):
+    """L2-normalised embeddings (float32, one row per path), computed on the model's device.
+
+    With crop (#77), the photos' views as PhotoViews; CardIndex.search keeps each photo's best view.
+    """
     model.eval()
     device = _device_of(model)
     tf = image_transform(image_size)
-    out = []
+    out, owner = [], []
     for i in range(0, len(paths), batch_size):
-        batch = torch.stack([tf(_open_rgb(p)) for p in paths[i:i + batch_size]])
+        if crop:
+            views = [(n, v) for n, p in enumerate(paths[i:i + batch_size], start=i) for v in open_views(p, True)]
+            owner += [n for n, _ in views]
+            batch = torch.stack([tf(v) for _, v in views])
+        else:
+            batch = torch.stack([tf(_open_rgb(p)) for p in paths[i:i + batch_size]])
         out.append(nn.functional.normalize(model(batch.to(device)), dim=1).cpu().numpy())
-    return np.concatenate(out).astype(np.float32)
+    vectors = np.concatenate(out).astype(np.float32)
+    return PhotoViews(vectors, owner) if crop else vectors
 
 
-def fine_tune(model, rows, epochs, image_size, batch_size=32, lr=1e-4, seed=42, checkpoint=None):
+def fine_tune(model, rows, epochs, image_size, batch_size=32, lr=1e-4, seed=42, checkpoint=None,
+              crop_scale_min=0.6, photo_weight=1):
     """Train the backbone to tell the cards apart (temporary linear head over card ids).
 
     Uses random crops, rotation and color jitter on top of the #17 augmented images.
     The head is thrown away afterwards; only the backbone's embeddings are used.
+    crop_scale_min: smallest part of an image a random crop may keep; photo_weight: how many times each
+    real photo is shown per epoch (#77).
     Trains on the model's device. With a checkpoint (#74), progress is saved after every epoch and a
     run that was interrupted continues after its last finished one; shuffling and augmentation draw
     from CPU generators whose state is saved too, so the result doesn't depend on the interruption.
@@ -211,6 +308,7 @@ def fine_tune(model, rows, epochs, image_size, batch_size=32, lr=1e-4, seed=42, 
         return []
     state = checkpoint.load() if checkpoint else None  # may refuse, so before the slow work
     device = _device_of(model)
+    rows = rows + [r for r in rows if _is_photo(r[0])] * (int(photo_weight) - 1)
     cards = sorted({c for _, c in rows})
     targets = torch.tensor([cards.index(c) for _, c in rows])
     with torch.no_grad():
@@ -218,7 +316,7 @@ def fine_tune(model, rows, epochs, image_size, batch_size=32, lr=1e-4, seed=42, 
     torch.manual_seed(seed)
     head = nn.Linear(dim, len(cards)).to(device)
     tf = transforms.Compose([
-        transforms.RandomResizedCrop(image_size, scale=(0.6, 1.0), ratio=(0.6, 1.4)),
+        transforms.RandomResizedCrop(image_size, scale=(crop_scale_min, 1.0), ratio=(0.6, 1.4)),
         transforms.RandomRotation(10),
         transforms.ColorJitter(0.3, 0.3, 0.3),
         transforms.ToTensor(),
@@ -277,8 +375,12 @@ class CardIndex:
 
     def search(self, queries, k=5):
         """Per query: the top-k [(card_id, score)], best first."""
-        sims = np.atleast_2d(queries) @ self.embeddings.T
+        views = isinstance(queries, PhotoViews)
+        sims = np.atleast_2d(queries.vectors if views else queries) @ self.embeddings.T
         per_card = np.stack([sims[:, self._cols[c]].max(axis=1) for c in self.cards], axis=1)
+        if views:
+            owner = np.asarray(queries.owner)
+            per_card = np.stack([per_card[owner == n].max(axis=0) for n in range(owner.max() + 1)])
         order = np.argsort(-per_card, axis=1, kind="stable")[:, :k]
         return [[(self.cards[j], float(per_card[q, j])) for j in row] for q, row in enumerate(order)]
 
@@ -298,8 +400,8 @@ def evaluate(index, queries, labels, k=5):
     """Top-1 / top-k accuracy, the misses, the top-1 scores of correct matches,
     and the best score any wrong card reached for each query."""
     results = index.search(queries, k)
-    top1 = topk = 0
-    misses, correct_scores, wrong_scores = [], [], []
+    top1 = 0
+    misses, correct_scores, wrong_scores, topk_hits = [], [], [], []
     for label, ranked in zip(labels, results):
         best, score = ranked[0]
         wrong_scores.append(next((s for c, s in ranked if c != label), 0.0))
@@ -308,11 +410,61 @@ def evaluate(index, queries, labels, k=5):
             correct_scores.append(score)
         else:
             misses.append({"card_id": label, "predicted": best})
-        topk += label in [c for c, _ in ranked]
+        topk_hits.append(label in [c for c, _ in ranked])
+    topk = sum(topk_hits)
     n = len(labels)
     return {"top1": top1 / n, "top5": topk / n, "misses": misses,
             "correct_scores": correct_scores, "wrong_scores": wrong_scores,
-            "top1_ranked": [ranked[0] for ranked in results]}  # (card_id, score) per query
+            "top1_ranked": [ranked[0] for ranked in results],  # (card_id, score) per query
+            "topk_hits": topk_hits}
+
+
+def set_of(card_id):
+    """The TCGdex set id of a card id: "sv03.5-025" -> "sv03.5"."""
+    return card_id.rsplit("-", 1)[0]
+
+
+def per_set_report(metrics, labels, threshold):
+    """Accuracy per card set from evaluate()'s result (#73): {set id: {images, top1, ...}}."""
+    counts = {}
+    for label, (best, score), hit in zip(labels, metrics["top1_ranked"], metrics["topk_hits"]):
+        c = counts.setdefault(set_of(label), Counter())
+        c["images"] += 1
+        c["top1"] += best == label
+        c["top5"] += hit
+        c["unknown"] += best == label and score < threshold
+        c["wrong_accepted"] += best != label and score >= threshold
+    return {s: {"images": c["images"],
+                "top1": round(c["top1"] / c["images"], 4),
+                "top5": round(c["top5"] / c["images"], 4),
+                "unknown_rate": round(c["unknown"] / c["images"], 4),
+                "wrong_accepted_rate": round(c["wrong_accepted"] / c["images"], 4)}
+            for s, c in sorted(counts.items())}
+
+
+def _cross_set_report(index, labels, top1_ranked, threshold, prefix):
+    """Images matched to a card from another set, and cards that share a name across sets (#73)."""
+    pairs, accepted, seen, right = Counter(), Counter(), Counter(labels), Counter()
+    for label, (best, score) in zip(labels, top1_ranked):
+        right[label] += best == label
+        if set_of(best) != set_of(label):
+            pairs[label, best] += 1
+            accepted[label, best] += score >= threshold
+    by_name = {}
+    for card_id, name in sorted(index.names.items()):
+        by_name.setdefault(name, []).append(card_id)
+    same_name = [{"name": name, "cards": [{"card_id": c, "accuracy": round(right[c] / seen[c], 4)}
+                                          for c in ids if seen[c]]}
+                 for name, ids in sorted(by_name.items()) if len({set_of(c) for c in ids}) > 1]
+    return {
+        f"{prefix}_cross_set_rate": round(sum(pairs.values()) / len(labels), 4),
+        f"{prefix}_cross_set_accepted_rate": round(sum(accepted.values()) / len(labels), 4),
+        f"{prefix}_cross_set_confusions": [
+            {"card_id": t, "name": index.names.get(t, ""), "predicted": p,
+             "predicted_name": index.names.get(p, ""), "count": n, "accepted": accepted[t, p]}
+            for (t, p), n in sorted(pairs.items(), key=lambda kv: (-kv[1], kv[0]))],
+        f"{prefix}_same_name_cards": [s for s in same_name if s["cards"]],
+    }
 
 
 def per_card_report(index, queries, labels, threshold, prefix, k=5, max_confusions=10):
@@ -324,6 +476,11 @@ def per_card_report(index, queries, labels, threshold, prefix, k=5, max_confusio
     <prefix>_wrong_accepted_rate share of images matched to the wrong card above the threshold
     <prefix>_weak_cards          cards below 100% top-1: card_id, name, accuracy, images (worst first)
     <prefix>_confusions          most common true -> predicted pairs, with counts
+    <prefix>_by_set              the first four numbers per card set (#73)
+    <prefix>_cross_set_rate / _cross_set_accepted_rate / _cross_set_confusions
+                                 images matched to a card from another set: share, share above the
+                                 threshold, and every pair
+    <prefix>_same_name_cards     card names found in more than one set, with each card's accuracy
     """
     m = evaluate(index, queries, labels, k)
     n = len(labels)
@@ -347,6 +504,8 @@ def per_card_report(index, queries, labels, threshold, prefix, k=5, max_confusio
         f"{prefix}_wrong_accepted_rate": round(wrong_accepted / n, 4),
         f"{prefix}_weak_cards": weak,
         f"{prefix}_confusions": [{"card_id": t, "predicted": p, "count": c} for (t, p), c in top_confusions],
+        f"{prefix}_by_set": per_set_report(m, labels, threshold),
+        **_cross_set_report(index, labels, m["top1_ranked"], threshold, prefix),
     }
 
 
@@ -364,7 +523,10 @@ def pick_threshold(correct_scores, wrong_scores, percentile):
 
 
 class CardPredictor:
-    def __init__(self, model, index, image_size, threshold, model_version=""):
+    def __init__(self, model, index, image_size, threshold, model_version="", train_photo_cards=(),
+                 crop=False):
+        self.crop = bool(crop)  # match the whole photo and the card cut out of it (#77)
+        self.train_photo_cards = list(train_photo_cards)  # cards whose real photos it was trained on (#73)
         self.model, self.index = model, index
         self.image_size, self.threshold, self.model_version = image_size, threshold, model_version
 
@@ -372,13 +534,13 @@ class CardPredictor:
     def load(cls, model_dir):
         folder = Path(model_dir)
         meta = json.loads((folder / "matcher.json").read_text(encoding="utf-8"))
-        model = build_backbone(meta["architecture"], pretrained=False)
+        model = build_backbone(meta["architecture"], pretrained=False, embed_dim=meta.get("embed_dim"))
         model.load_state_dict(torch.load(folder / "backbone.pt", map_location="cpu", weights_only=True))
         return cls(model.eval(), CardIndex.load(folder), meta["image_size"], meta["threshold"],
-                   meta["model_version"])
+                   meta["model_version"], meta.get("train_photo_cards", []), meta.get("crop", False))
 
     def predict(self, image_path, k=5):
-        query = embed(self.model, [image_path], self.image_size)
+        query = embed(self.model, [image_path], self.image_size, crop=self.crop)
         ranked = self.index.search(query, k)[0]
         top = [{"card_id": c, "name": self.index.names.get(c, ""), "score": round(s, 6)} for c, s in ranked]
         card_id = top[0]["card_id"] if top[0]["score"] >= self.threshold else "unknown"

@@ -17,6 +17,7 @@ import 'package:flutter_application_1/screens/scan/scan_screen.dart';
 import 'package:flutter_application_1/services/scan_history_repository.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'fakes/fake_health.dart';
 
 /// A valid 1x1 PNG standing in for a thumbnail (fake data).
 final Uint8List fakeThumb = base64Decode(
@@ -130,6 +131,7 @@ Future<void> openHistory(
     ObjectScannerApp(
       baseUrl: 'http://localhost:8080',
       historyRepository: repository,
+      healthChecker: serverDown,
     ),
   );
   await tester.pump(const Duration(seconds: 1));

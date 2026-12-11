@@ -14,6 +14,8 @@ Future<ScanFeedback?> showCardPicker(BuildContext context, CardSearcher? search)
     showModalBottomSheet<ScanFeedback>(
       context: context,
       isScrollControlled: true,
+      // Keeps the top (and Cancel) below the status bar.
+      useSafeArea: true,
       backgroundColor: AppColors.surface,
       shape: AppShapes.sheet,
       builder: (_) => _CardPicker(search: search),
@@ -63,13 +65,14 @@ class _CardPickerState extends State<_CardPicker> {
   @override
   Widget build(BuildContext context) {
     final search = widget.search;
+    // Stays above the keyboard and the Android nav bar (PR #85 review).
+    final media = MediaQuery.of(context);
+    final bottom = media.viewInsets.bottom + media.padding.bottom;
     return Padding(
-      // Stays above the keyboard.
-      padding: EdgeInsets.fromLTRB(
-          20, 8, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+      padding: EdgeInsets.fromLTRB(20, 8, 20, 20 + bottom),
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.75,
+          maxHeight: (media.size.height - bottom - media.padding.top) * 0.75,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -102,7 +105,7 @@ class _CardPickerState extends State<_CardPicker> {
                 autofocus: true,
                 onChanged: _onChanged,
                 textInputAction: TextInputAction.search,
-                style: AppTextStyles.input,
+                style: AppTextStyles.option,
                 cursorColor: AppColors.yellow,
                 decoration: const InputDecoration(
                   hintText: 'Search by card name',
@@ -175,7 +178,7 @@ class _CardPickerState extends State<_CardPicker> {
             final card = cards[i];
             return ListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text(card.name, style: AppTextStyles.input),
+              title: Text(card.name, style: AppTextStyles.option),
               subtitle: card.subtitle.isEmpty
                   ? null
                   : Text(card.subtitle, style: AppTextStyles.body),

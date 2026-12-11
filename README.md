@@ -13,16 +13,17 @@ Story #53: the app scans a card, `auth_server` sends the photo to the card-recog
 screen shows the matched card from TCGdex. Start three things, each in its own PowerShell window, from the repo root.
 
 **1. Recognition service** (Python, runs the trained matcher). `MODEL_DIR` must point at a trained model folder with
-`matcher.json`, `backbone.pt`, `index.npy` and `labels.json`. For the demo, use `card-matcher-v0.3.0` from the model
-artifact folder (on E's PC: `C:\ml-artifacts\models\card-matcher-v0.3.0`). Model files stay out of Git.
+`matcher.json`, `backbone.pt`, `index.npy` and `labels.json`. For the demo, use `card-matcher-v0.4.1` from the model
+artifact folder (on E's PC: `C:\ml-artifacts\models\card-matcher-v0.4.1`). Model files stay out of Git.
+v0.4.1 also matches the card cut out of the photo (#77). Code from before #77 ignores that setting without a warning.
 
 ```powershell
 cd ml-object-classifier
-$env:MODEL_DIR = "C:\ml-artifacts\models\card-matcher-v0.3.0"
+$env:MODEL_DIR = "C:\ml-artifacts\models\card-matcher-v0.4.1"
 .\.venv\Scripts\python.exe src\serve_matcher.py
 ```
 
-It prints `Card matcher card-matcher-v0.3.0 listening on http://127.0.0.1:8765`. Check it with
+It prints `Card matcher card-matcher-v0.4.1 listening on http://127.0.0.1:8765`. Check it with
 `curl http://127.0.0.1:8765/health`. It refuses to start if `MODEL_DIR` is unset or the folder is incomplete.
 `MATCHER_HOST` and `MATCHER_PORT` change where it listens.
 
@@ -63,3 +64,48 @@ adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:
 
 The picked photo goes to Confirm Scan, and Find Card sends it through the same `/api/identify` path as a camera shot.
 Photos are scaled to at most 1600 px on the long side so they stay under the 5 MB upload limit.
+
+## API
+
+### GET /api/health (Story #54)
+
+Reports whether the server, the database (#12) and the card matcher (#53) are working. No login needed. Read-only.
+
+```powershell
+curl http://localhost:8080/api/health
+```
+
+| Situation | Status code | `status` |
+|---|---|---|
+| Every configured dependency is up | 200 | `"ok"` |
+| A configured dependency is down, failing or slower than 2 s | 503 | `"degraded"` |
+
+Example (everything up):
+
+```json
+{
+  "status": "ok",
+  "version": "1.0.0",
+  "checks": {
+    "database": "ok",
+    "cardMatcher": "ok",
+    "modelVersion": "card-matcher-v0.3.0"
+  }
+}
+```
+
+Each check is `"ok"`, `"down"` or `"not_configured"`:
+
+- **`database`** is checked only when `DB_HOST` is set (runs `SELECT 1`). Without it: `"not_configured"`.
+- **`cardMatcher`** is checked only when `CARD_MATCHER_URL` is set (calls the matcher's `GET /health`). Without it: `"not_configured"`.
+- **`modelVersion`** comes from the card matcher while it is up, otherwise `null`.
+- `"not_configured"` does not make the status `"degraded"`, so the endpoint works before MySQL or the matcher are set up.
+
+Behaviour:
+
+- Checks run at the same time, each limited to 2 seconds, so the whole request finishes in under 3 seconds even if a dependency hangs.
+- Results are cached for 10 seconds, so the endpoint can't be used to hammer the database.
+- The response never includes hostnames, ports, usernames, connection strings or error messages: only the words above.
+
+Tests: `auth_server/test/health_test.dart` (fake checks), `auth_server/test/card_matcher_test.dart` (matcher check),
+`auth_server/test/server_test.dart` (real server).

@@ -1,10 +1,12 @@
-# Card reference dataset (Story #17). Card data and images come from TCGdex;
+# Card reference dataset (Story #17; Mega Evolution added in #73). Card data and images come from TCGdex;
 # the API base URL can be overridden with the CARD_API_BASE_URL env var.
-dataset_version: tcgdex-ref-v1
+dataset_version: tcgdex-ref-v3   # v3: White Flare added (#84)
 
 # TCGdex set ids. Adding a set here is all it takes to grow the dataset.
 sets:
   - sv03.5   # Scarlet & Violet 151 (207 cards)
+  - me01     # Mega Evolution, printed "MEG EN" (188 cards), Story #73
+  - sv10.5w  # White Flare (173 cards), Story #84; only part of it is trained on (trained_subset)
 
 # Everything below data_root stays out of Git. Relative to ml-object-classifier/.
 data_root: data/card-ref
@@ -16,6 +18,13 @@ api:
 augment:
   profile: phone-v2      # phone-v1 = the #17 generator; phone-v2 adds the #49 effects
   variants_per_card: 20  # was 5 with phone-v1 (#17)
+  extra_variants:        # #78: more copies of the special me01 cards (66 cards, 2,640 more images)
+    Double rare: 60                  # Mega ex
+    Illustration rare: 60
+    Ultra Rare: 60                   # full-art ex and trainers
+    Special illustration rare: 60
+    Mega Hyper Rare: 60
+  extra_variants_sets: [me01]  # set 151 uses the same rarity names; it keeps 20
   seed: 42
 
 # Story #49: hard synthetic copies of every card, never trained on (src/make_stress_set.py).
@@ -29,3 +38,5 @@ photos:
   seed: 42
   min_side: 224
   max_side: 1024
+  train_cards: []  # v0.5.0/v0.6.0 used [me01-031, me01-033, me01-043, me01-048, me01-064]  # #73: all photos of these cards go to train_photos.csv, none to val/test.
+                         # Must match card_matcher.train_photo_cards in training.yaml.

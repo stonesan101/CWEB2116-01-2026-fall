@@ -381,6 +381,29 @@ void main() {
       });
     }
 
+    // PR #85 review: on a phone with a gesture or button nav bar, Not sure
+    // and Cancel were drawn under it.
+    testWidgets('the picker stays above the Android nav bar', (tester) async {
+      const navBar = 48.0; // logical pixels
+      tester.view.padding = const FakeViewPadding(bottom: navBar * 3);
+      tester.view.viewPadding = const FakeViewPadding(bottom: navBar * 3);
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
+      await openResult(tester, size: const Size(1080, 2400));
+      await answer(tester, 'No');
+      await tester.pumpAndSettle();
+
+      final screen = tester.view.physicalSize.height / tester.view.devicePixelRatio;
+      for (final finder in [
+        find.widgetWithText(OutlinedButton, 'Not sure'),
+        find.byTooltip('Cancel'),
+      ]) {
+        expect(tester.getRect(finder).bottom, lessThanOrEqualTo(screen - navBar),
+            reason: '$finder');
+        expect(finder.hitTestable(), findsOneWidget, reason: '$finder');
+      }
+    });
+
     test('no hard-coded colors or font sizes in the new widgets', () {
       for (final path in [
         'lib/screens/scan/card_picker.dart',

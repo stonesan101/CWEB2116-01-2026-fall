@@ -41,12 +41,26 @@ abstract final class AppTextStyles {
     fontWeight: FontWeight.w600,
   );
 
-  /// Text the user types, and the names in pick lists.
-  static const input = TextStyle(color: AppColors.textPrimary, fontSize: 16);
-
   /// Small bold label on a colored badge, e.g. "Not sure about this one".
   static const badge = TextStyle(
     color: AppColors.textPrimary,
+    fontWeight: FontWeight.w600,
+  );
+
+  /// Small note under a value, e.g. "TCGplayer market price".
+  static const caption = TextStyle(
+    color: AppColors.textSecondary,
+    fontSize: 12,
+    fontStyle: FontStyle.italic,
+  );
+
+  /// A choice in a pick list, e.g. "Poké Ball pattern".
+  static const option = TextStyle(color: AppColors.textPrimary, fontSize: 16);
+
+  /// A price next to a choice, e.g. "$0.30".
+  static const price = TextStyle(
+    color: AppColors.yellow,
+    fontSize: 16,
     fontWeight: FontWeight.w600,
   );
 }

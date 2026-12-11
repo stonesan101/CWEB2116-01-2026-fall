@@ -28,17 +28,24 @@ output:
 # Story #47: card matcher trained on the #17 TCGdex dataset (src/train_matcher.py).
 # Artifacts go to MODEL_ARTIFACT_DIR / RESULTS_DIR (default models/ and results/).
 card_matcher:
-  model_version: card-matcher-v0.3.0   # bump for every new run
-  dataset_version: tcgdex-ref-v1
-  data_root: data/card-ref             # relative to ml-object-classifier/
+  model_version: card-matcher-v0.8.0   # bump for every new run; v0.8.0 = v0.4.0's recipe + White Flare, part trained (#84)
+  dataset_version: tcgdex-ref-v3
+  data_root: data/card-ref-wf-v04      # relative to ml-object-classifier/; #84 data, 20 copies per card like v0.4.0
   architecture: resnet18
   pretrained: true                     # public torchvision weights; false for offline runs
   image_size: 224
   batch_size: 32
   seed: 42
+  train_photo_cards: []  # #73: cards whose real photos may be trained on (see dataset.yaml)
+  crop: false                          # #77 (true for v0.6.0); v0.7.0 trains like v0.4.0. Matching with crop: see copy_model.py
   fine_tune_epochs: 8                  # 0 = use the pretrained backbone as is
   learning_rate: 0.0001
   device: auto                         # auto = GPU if usable, else CPU; or cpu / cuda (#74)
-  threshold: null                     # null = pick from validation: halfway between right and wrong
+  threshold: 0.863                    # v0.4.1's cut-off (#84); null = pick from validation: halfway between right and wrong
   threshold_percentile: 5             # scores, or this percentile of right scores if they overlap
   export_onnx: true
+  trained_subset:                      # #84 (E: "dont train on all cards"): every White Flare card is in the index, but only
+    set: sv10.5w                       # 35 are trained on, none of the 48 photographed cards (= sweep84 wf-20-photos)
+    fraction: 0.2
+    seed: 84
+    keep_out: [sv10.5w-001, sv10.5w-002, sv10.5w-003, sv10.5w-004, sv10.5w-006, sv10.5w-007, sv10.5w-009, sv10.5w-011, sv10.5w-012, sv10.5w-015, sv10.5w-019, sv10.5w-021, sv10.5w-022, sv10.5w-026, sv10.5w-027, sv10.5w-029, sv10.5w-031, sv10.5w-032, sv10.5w-033, sv10.5w-037, sv10.5w-039, sv10.5w-041, sv10.5w-042, sv10.5w-043, sv10.5w-044, sv10.5w-048, sv10.5w-049, sv10.5w-052, sv10.5w-053, sv10.5w-059, sv10.5w-060, sv10.5w-061, sv10.5w-064, sv10.5w-066, sv10.5w-068, sv10.5w-069, sv10.5w-070, sv10.5w-072, sv10.5w-073, sv10.5w-075, sv10.5w-076, sv10.5w-079, sv10.5w-080, sv10.5w-081, sv10.5w-082, sv10.5w-084, sv10.5w-085, sv10.5w-086]

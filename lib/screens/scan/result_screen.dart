@@ -14,6 +14,7 @@ import '../../widgets/spinning_poke_ball.dart';
 import '../auth/auth_service.dart';
 import 'card_picker.dart';
 import 'feedback_panel.dart';
+import 'variant_picker.dart';
 
 /// What the scanner hands to the result screen through the route arguments.
 class ResultScreenArgs {
@@ -62,6 +63,7 @@ class ResultScreen extends StatefulWidget {
     required this.result,
     this.imageBytes,
     this.loadCardDetails,
+    this.askForVariant = false,
     this.historyRepository,
     this.saved = false,
     this.scanId,
@@ -76,6 +78,10 @@ class ResultScreen extends StatefulWidget {
 
   /// Looks up the matched card; without one a matched card can't be shown.
   final CardDetailsLoader? loadCardDetails;
+
+  /// True for a new scan: when the card has two or more versions, ask
+  /// which one it is as soon as its details load (Story #94).
+  final bool askForVariant;
 
   /// Where Save to History stores the scan; the button is hidden when null.
   final ScanHistoryRepository? historyRepository;
@@ -103,6 +109,10 @@ class _ResultScreenState extends State<ResultScreen> {
   /// The matched card's details, when there is a card to look up.
   Future<CardDetails?>? _details;
 
+  /// The version the user picked (Story #94); the first one until then.
+  CardVariant? _variant;
+  bool _askedVariant = false;
+
   late _SaveState _save = widget.saved ? _SaveState.saved : _SaveState.idle;
 
   late String? _scanId = widget.scanId;
@@ -129,7 +139,30 @@ class _ResultScreenState extends State<ResultScreen> {
     final load = widget.loadCardDetails;
     if (widget.result.known && cardId != null) {
       _details = load == null ? Future.value(null) : _safeLoad(load, cardId);
+      if (widget.askForVariant) _details!.then(_offerVariants);
     }
+  }
+
+  /// After a new scan, asks once which version it is when there is a
+  /// choice. A failed lookup asks nothing.
+  void _offerVariants(CardDetails? card) {
+    if (!mounted || _askedVariant || card == null || card.variants.length < 2) {
+      return;
+    }
+    _askedVariant = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _pickVariant(card);
+    });
+  }
+
+  /// Opens the version pop-up; skipping it keeps the current version.
+  Future<void> _pickVariant(CardDetails card) async {
+    final chosen = await showVariantPicker(
+      context,
+      variants: card.variants,
+      selected: _variant ?? card.variants.first,
+    );
+    if (chosen != null && mounted) setState(() => _variant = chosen);
   }
 
   void _retryDetails() => setState(_loadDetails);
@@ -431,7 +464,14 @@ class _ResultScreenState extends State<ResultScreen> {
         const SizedBox(height: 16),
 
         if (card != null)
-          _Panel(title: 'Card details', child: _CardFacts(card: card))
+          _Panel(
+            title: 'Card details',
+            child: _CardFacts(
+              card: card,
+              variant: _variant,
+              onChangeVariant: () => _pickVariant(card),
+            ),
+          )
         else if (detailsMissing)
           _Panel(
             title: 'Card details',
@@ -707,15 +747,25 @@ class _DetailsMissing extends StatelessWidget {
   }
 }
 
-/// Set, number and rarity, one per row.
+/// Set, number, rarity and price, one per row. A card with two or more
+/// versions also shows the chosen version, and only its price (Story #94).
 class _CardFacts extends StatelessWidget {
-  const _CardFacts({required this.card});
+  const _CardFacts({
+    required this.card,
+    required this.variant,
+    required this.onChangeVariant,
+  });
 
   final CardDetails card;
 
+  /// The version the user picked, or null for the first one.
+  final CardVariant? variant;
+  final VoidCallback onChangeVariant;
+
   @override
   Widget build(BuildContext context) {
-    Widget row(String label, String value) => Padding(
+    final valueStyle = AppTextStyles.body.copyWith(color: AppColors.textPrimary);
+    Widget row(String label, List<Widget> value) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -725,20 +775,70 @@ class _CardFacts extends StatelessWidget {
                 child: Text(label, style: AppTextStyles.body),
               ),
               Expanded(
-                child: Text(
-                  value,
-                  style: AppTextStyles.body.copyWith(color: AppColors.textPrimary),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: value,
                 ),
               ),
             ],
           ),
         );
+    Widget text(String value) => Text(value, style: valueStyle);
 
+    final source = card.priceSource;
+    final versions = card.variants;
+    if (versions.length >= 2) {
+      final chosen = variant ?? versions.first;
+      final price = chosen.price;
+      return Column(
+        children: [
+          row('Set', [text(card.setName)]),
+          row('Number', [text(card.number)]),
+          if (card.rarity != null) row('Rarity', [text(card.rarity!)]),
+          row('Version', [
+            text(chosen.label),
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.yellow,
+                padding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+              ),
+              onPressed: onChangeVariant,
+              icon: const Icon(Icons.swap_horiz, size: 18),
+              label: const Text('Change'),
+            ),
+          ]),
+          row('Price', [
+            if (price == null)
+              const Text('No price for this version', style: AppTextStyles.body)
+            else ...[
+              text(price.formatted),
+              Text(
+                price.currency == 'EUR'
+                    ? 'Cardmarket trend price'
+                    : 'TCGplayer market price',
+                style: AppTextStyles.caption,
+              ),
+            ],
+          ]),
+        ],
+      );
+    }
     return Column(
       children: [
-        row('Set', card.setName),
-        row('Number', card.number),
-        if (card.rarity != null) row('Rarity', card.rarity!),
+        row('Set', [text(card.setName)]),
+        row('Number', [text(card.number)]),
+        if (card.rarity != null) row('Rarity', [text(card.rarity!)]),
+        // Story #86: TCGdex's price for each version of the card.
+        row('Price', [
+          if (card.prices.isEmpty)
+            Text('No price available', style: AppTextStyles.body)
+          else
+            for (final price in card.prices)
+              text('${price.formatted} · ${price.variant}'),
+          if (card.prices.isNotEmpty && source != null)
+            Text(source, style: AppTextStyles.caption),
+        ]),
       ],
     );
   }

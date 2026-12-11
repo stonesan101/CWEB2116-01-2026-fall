@@ -1,0 +1,19 @@
+{
+ "category": "Pokemon",
+ "id": "me01-188",
+ "image": "https://assets.tcgdex.net/en/me/me01/188",
+ "localId": "188",
+ "name": "Mega Lucario ex",
+ "rarity": "Mega Hyper Rare",
+ "set": {
+  "cardCount": {
+   "official": 132,
+   "total": 188
+  },
+  "id": "me01",
+  "logo": "https://assets.tcgdex.net/en/me/me01/logo",
+  "name": "Mega Evolution",
+  "symbol": "https://assets.tcgdex.net/univ/me/me01/symbol"
+ },
+ "regulationMark": "I"
+}

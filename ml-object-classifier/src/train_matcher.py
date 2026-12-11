@@ -18,6 +18,7 @@ Reads the `card_matcher:` section of the config. Steps:
      MODEL_ARTIFACT_DIR/<version> and training_results.json under RESULTS_DIR/<version>.
 """
 import argparse
+import csv
 import hashlib
 import json
 import logging
@@ -27,6 +28,7 @@ import shutil
 import stat
 import sys
 import time
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -36,9 +38,11 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).parent))
 from card_matcher import DeviceError, pick_device  # noqa: E402
+from holdout import by_training_report, resolve_subset  # noqa: E402
 from checkpoint import CheckpointError, TrainCheckpoint, data_fingerprint  # noqa: E402
-from card_matcher import (CardIndex, DatasetError, build_backbone, embed, evaluate,  # noqa: E402
-                          fine_tune, load_dataset, per_card_report, pick_threshold)
+from card_matcher import (CardIndex, check_network, DatasetError, build_backbone, embed, evaluate,  # noqa: E402
+                          fine_tune, load_dataset, per_card_report, per_set_report, pick_threshold,
+                          set_of, with_photo_crops)
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 log = logging.getLogger("train_matcher")
@@ -74,6 +78,41 @@ def _sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _peak_memory_mb():
+    """Highest memory use of this process so far, in MB (None if the OS doesn't say)."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            from ctypes import wintypes
+
+            class Counters(ctypes.Structure):  # PROCESS_MEMORY_COUNTERS
+                _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + [
+                    (name, ctypes.c_size_t) for name in (
+                        "PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
+                        "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage",
+                        "PeakPagefileUsage")]
+
+            counters = Counters(cb=ctypes.sizeof(Counters))
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+            kernel32.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]
+            if not kernel32.K32GetProcessMemoryInfo(kernel32.GetCurrentProcess(), ctypes.byref(counters),
+                                                    counters.cb):
+                return None
+            return round(counters.PeakWorkingSetSize / 2**20)
+        import resource
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return round(peak / (2**20 if sys.platform == "darwin" else 2**10))
+    except (ImportError, OSError, AttributeError):
+        return None
+
+
+def _eval_source_by_set(ds):
+    """real_photos for sets with a cleaned real photo in val or test, otherwise synthetic (#73)."""
+    real = {set_of(c) for split in ("val", "test") for p, c in ds.splits[split] if "photos_clean" in p.parts}
+    return {s: "real_photos" if s in real else "synthetic" for s in sorted({set_of(c) for c in ds.names})}
+
+
 def _export_onnx(model, image_size, path):
     try:
         dummy = torch.zeros(1, 3, image_size, image_size)
@@ -91,7 +130,9 @@ def _open_checkpoint(cfg, ds, folder, fresh):
         return None
     fingerprint = {key: cfg.get(key, default) for key, default in (
         ("architecture", "resnet18"), ("pretrained", True), ("image_size", 224), ("batch_size", 32),
-        ("seed", 42), ("learning_rate", 1e-4), ("fine_tune_epochs", 0))}
+        ("seed", 42), ("learning_rate", 1e-4), ("fine_tune_epochs", 0),
+        ("crop", False), ("crop_scale_min", 0.6), ("photo_weight", 1), ("embed_dim", None))}
+    fingerprint["trained_subset"] = cfg.get("trained_subset")  # #84: other cards, other training
     fingerprint["training_images"] = data_fingerprint(ds.splits["train"], Path(cfg["data_root"]))[:12]
     checkpoint = TrainCheckpoint(folder, fingerprint)
     if fresh:
@@ -110,33 +151,52 @@ def train(cfg, overwrite=False, fresh=False):
     if (model_dir.exists() or results_dir.exists()) and not overwrite:
         raise VersionExists(f"{version} already exists; bump model_version in the config or pass --overwrite")
 
-    ds = load_dataset(cfg["data_root"])
+    check_network(cfg.get("architecture", "resnet18"), cfg.get("embed_dim"))  # before any work (#79)
+    train_photo_cards = sorted(set(cfg.get("train_photo_cards") or []))
+    ds = load_dataset(cfg["data_root"], train_photo_cards)
     counts = {split: len(rows) for split, rows in ds.splits.items()}
+    if ds.train_photos:
+        counts["train_photos"] = ds.train_photos  # included in "train"
     if ds.stress:
         counts["stress"] = len(ds.stress)
+    with open(Path(cfg["data_root"]) / "manifest.csv", newline="", encoding="utf-8") as f:
+        subset = resolve_subset(cfg.get("trained_subset"), list(csv.DictReader(f)))  # #84, stops on a bad setting
+    untrained = set(subset["untrained_cards"]) if subset else set()
+    if subset:
+        log.info("Training on %d of the %s cards; %d never trained on", len(subset["trained_cards"]),
+                 subset["set"], len(untrained))
     log.info("Dataset: %d cards, %d train / %d val / %d test images (eval: %s)",
              len(ds.names), counts["train"], counts["val"], counts["test"], ds.eval_source)
 
     _set_seed(cfg.get("seed", 42))
     size, batch = cfg.get("image_size", 224), cfg.get("batch_size", 32)
-    model = build_backbone(cfg.get("architecture", "resnet18"), cfg.get("pretrained", True)).to(device)
+    model = build_backbone(cfg.get("architecture", "resnet18"), cfg.get("pretrained", True),
+                           cfg.get("embed_dim")).to(device)
     checkpoint = _open_checkpoint(cfg, ds, model_dir.parent / "checkpoints" / version, fresh)
     epochs = int(cfg.get("fine_tune_epochs", 0))
-    history = fine_tune(model, ds.splits["train"], epochs, size, batch,
-                        cfg.get("learning_rate", 1e-4), cfg.get("seed", 42), checkpoint)
+    crop = bool(cfg.get("crop", False))
+    train_rows = with_photo_crops(ds.splits["train"]) if crop else ds.splits["train"]
+    tune_rows = [r for r in train_rows if r[1] not in untrained]  # every card stays in the index
+    history = fine_tune(model, tune_rows, epochs, size, batch,
+                        cfg.get("learning_rate", 1e-4), cfg.get("seed", 42), checkpoint,
+                        cfg.get("crop_scale_min", 0.6), cfg.get("photo_weight", 1))
     if checkpoint:
         start -= checkpoint.seconds_before  # training_seconds also counts the passes of an interrupted run
 
     def embed_split(split):
         rows = ds.splits[split]
-        return embed(model, [p for p, _ in rows], size, batch), [c for _, c in rows]
+        return embed(model, [p for p, _ in rows], size, batch, crop), [c for _, c in rows]
 
-    train_emb, train_labels = embed_split("train")
+    train_labels = [c for _, c in train_rows]
+    train_emb = embed(model, [p for p, _ in train_rows], size, batch)
     index = CardIndex(train_emb, train_labels, {c: ds.names[c] for c in sorted(set(train_labels))})
     log.info("Indexed %d training images", len(train_labels))
 
     val_emb, val_labels = embed_split("val")
     val = evaluate(index, val_emb, val_labels)
+
+    def by_training(metrics, labels):
+        return by_training_report(metrics, labels, threshold, subset["set"], untrained) if subset else None
     if cfg.get("threshold") is not None:
         threshold, threshold_source = float(cfg["threshold"]), "config"
     else:
@@ -145,16 +205,25 @@ def train(cfg, overwrite=False, fresh=False):
     log.info("Validation: top-1 %.4f, top-5 %.4f, threshold %.4f (%s)",
              val["top1"], val["top5"], threshold, threshold_source)
 
-    test_emb, test_labels = embed_split("test")
-    test = evaluate(index, test_emb, test_labels)
-    unknown = sum(s < threshold for s in test["correct_scores"])
-    log.info("Test: top-1 %.4f, top-5 %.4f, %d correct matches below the threshold",
-             test["top1"], test["top5"], unknown)
+    test_results = {}
+    if not cfg.get("skip_test"):  # parameter runs never look at the test photos (#77)
+        test_emb, test_labels = embed_split("test")
+        test = evaluate(index, test_emb, test_labels)
+        unknown = sum(s < threshold for s in test["correct_scores"])
+        log.info("Test: top-1 %.4f, top-5 %.4f, %d correct matches below the threshold",
+                 test["top1"], test["top5"], unknown)
+        test_results = {"test_top1": round(test["top1"], 4), "test_top5": round(test["top5"], 4),
+                        "test_by_set": per_set_report(test, test_labels, threshold),
+                        "test_by_training": by_training(test, test_labels),
+                        "test_misses": test["misses"], "test_correct_but_unknown": unknown}
 
     stress = {}
     if ds.stress:
-        stress_emb = embed(model, [p for p, _ in ds.stress], size, batch)
+        stress_emb = embed(model, [p for p, _ in ds.stress], size, batch, crop)
         stress = per_card_report(index, stress_emb, [c for _, c in ds.stress], threshold, "stress")
+        stress_labels = [c for _, c in ds.stress]
+        stress["stress_by_training"] = by_training(evaluate(index, stress_emb, stress_labels),
+                                                   stress_labels) if subset else None
         log.info("Stress: top-1 %.4f, top-5 %.4f, %d weak cards", stress["stress_top1"],
                  stress["stress_top5"], len(stress["stress_weak_cards"]))
 
@@ -167,7 +236,8 @@ def train(cfg, overwrite=False, fresh=False):
     index.save(model_dir)
     onnx_name = _export_onnx(model, size, model_dir / "backbone.onnx") if cfg.get("export_onnx", True) else None
     meta = {"model_version": version, "architecture": cfg.get("architecture", "resnet18"), "image_size": size,
-            "threshold": threshold, "embedding": "L2-normalised, cosine similarity", "onnx": onnx_name,
+            "threshold": threshold, "crop": crop, "embed_dim": cfg.get("embed_dim"), "train_photo_cards": train_photo_cards,
+            "trained_subset": subset, "embedding": "L2-normalised, cosine similarity", "onnx": onnx_name,
             "mean": [0.485, 0.456, 0.406], "std": [0.229, 0.224, 0.225]}
     (model_dir / "matcher.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     _secure_files(model_dir)
@@ -187,20 +257,31 @@ def train(cfg, overwrite=False, fresh=False):
         "seed": cfg.get("seed", 42),
         "augment_profile": ds.augment.get("profile"),
         "variants_per_card": ds.augment.get("variants_per_card"),
+        "extra_variants": ds.augment.get("extra_variants", {}),
+        "extra_images": ds.augment.get("extra_images", 0),
         "fine_tune_epochs": epochs,
         "fine_tune_history": history,
         "card_count": len(ds.names),
+        "card_counts_by_set": dict(sorted(Counter(map(set_of, ds.names)).items())),
+        "eval_source_by_set": _eval_source_by_set(ds),
         "image_counts": counts,
+        "train_photo_cards": train_photo_cards,
+        "trained_subset": subset,
         "val_top1": round(val["top1"], 4),
         "val_top5": round(val["top5"], 4),
-        "test_top1": round(test["top1"], 4),
-        "test_top5": round(test["top5"], 4),
+        "crop": crop,
+        "embed_dim": cfg.get("embed_dim"),
+        "crop_scale_min": cfg.get("crop_scale_min", 0.6),
+        "photo_weight": cfg.get("photo_weight", 1),
+        "learning_rate": cfg.get("learning_rate", 1e-4),
+        **test_results,
+        "val_by_set": per_set_report(val, val_labels, threshold),
+        "val_by_training": by_training(val, val_labels),
         "threshold": round(threshold, 6),
         "threshold_source": threshold_source,
-        "test_misses": test["misses"],
-        "test_correct_but_unknown": unknown,
         **stress,
         "training_seconds": round(time.time() - start, 1),
+        "peak_memory_mb": _peak_memory_mb(),
         "model_sha256": _sha256(model_dir / "backbone.pt"),
         "index_sha256": _sha256(model_dir / "index.npy"),
     }

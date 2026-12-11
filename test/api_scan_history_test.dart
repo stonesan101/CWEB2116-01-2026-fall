@@ -21,6 +21,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'fakes/fake_health.dart';
+
 /// A valid 1x1 PNG standing in for a photo (fake data).
 final Uint8List fakePhoto = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
@@ -135,6 +137,7 @@ Future<void> openHistory(
       baseUrl: 'http://localhost:8080',
       historyRepository: server.repository(),
       cardDetailsLoader: (_) async => null,
+      healthChecker: serverDown,
     ),
   );
   await tester.pump(const Duration(seconds: 1));
@@ -242,7 +245,10 @@ void main() {
       server.scans = [scanJson(7, cardName: 'Real Card')];
       await http.runWithClient(() async {
         await tester.pumpWidget(
-          ObjectScannerApp(baseUrl: 'http://localhost:8080'),
+          ObjectScannerApp(
+            baseUrl: 'http://localhost:8080',
+            healthChecker: serverDown,
+          ),
         );
         await tester.pump(const Duration(seconds: 1));
         await tester.tap(find.text('History'));

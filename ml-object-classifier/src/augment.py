@@ -259,10 +259,33 @@ def read_card_ids(root):
         return [row["card_id"] for row in csv.DictReader(f)]
 
 
-def augment(data_root, variants, seed, profile="phone-v1"):
+def _copies_per_card(root, variants, extra_variants, extra_sets=None):
+    """{card_id: number of copies}; extra_variants gives more copies per rarity (#78), only to the cards
+    of extra_sets when it is given (set 151 uses the same rarity names)."""
+    with open(Path(root) / "manifest.csv", newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    sets = {row.get("set_id") or row["card_id"].rsplit("-", 1)[0] for row in rows}
+    for s in extra_sets or ():
+        if s not in sets:
+            raise ValueError(f"extra_variants_sets: no card in manifest.csv is in set {s!r}")
+    rarity = {row["card_id"]: row.get("rarity", "") for row in rows
+              if extra_sets is None or (row.get("set_id") or row["card_id"].rsplit("-", 1)[0]) in extra_sets}
+    all_rarities = {row.get("rarity", "") for row in rows}
+    for name, count in (extra_variants or {}).items():
+        if name not in all_rarities:
+            raise ValueError(f"extra_variants: no card in manifest.csv has rarity {name!r}")
+        if isinstance(count, bool) or not isinstance(count, int):
+            raise ValueError(f"extra_variants: {name!r} needs a whole number of copies, not {count!r}")
+        if count < variants:
+            raise ValueError(f"extra_variants: {name!r} must get at least variants_per_card ({variants}) copies")
+    return {row["card_id"]: (extra_variants or {}).get(rarity.get(row["card_id"]), variants) for row in rows}
+
+
+def augment(data_root, variants, seed, profile="phone-v1", extra_variants=None, extra_sets=None):
     check_profile(profile)
     root = Path(data_root)
     card_ids = read_card_ids(root)
+    copies = _copies_per_card(root, variants, extra_variants, extra_sets)  # checked before anything is written
 
     out_root = root / "augmented"
     written, missing, train = 0, [], []
@@ -279,21 +302,28 @@ def augment(data_root, variants, seed, profile="phone-v1"):
         train.append([f"reference/{card_id}.png", card_id])
         with Image.open(src) as card:
             card.load()
-            for k in range(variants):
+            # The same stream as before: a card's first `variants` copies don't change (#78).
+            for k in range(copies[card_id]):
                 image, quality = generate(card, rng, profile)
                 name = f"{card_id}_aug{k:02d}.jpg"
                 image.save(out_dir / name, "JPEG", quality=quality)
                 train.append([f"augmented/{card_id}/{name}", card_id])
                 written += 1
 
+    made = [c for c in card_ids if c not in missing]
+    extra_cards = sum(copies[c] > variants for c in made)
+    extra_images = sum(copies[c] - variants for c in made)
     # Training split: reference + augmented images. Real photos go to val/test only.
     with open(root / "train.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f, lineterminator="\n")
         w.writerow(["path", "card_id"])
         w.writerows(train)
-    (root / "augment.json").write_text(
-        json.dumps({"profile": profile, "variants_per_card": variants, "seed": seed}, indent=2), encoding="utf-8")
-    return {"written": written, "missing": missing}
+    info = {"profile": profile, "variants_per_card": variants, "seed": seed}
+    if extra_variants:  # #78; without it augment.json stays as before
+        info |= {"extra_variants": dict(extra_variants), "extra_variants_sets": extra_sets,
+                 "extra_cards": extra_cards, "extra_images": extra_images}
+    (root / "augment.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
+    return {"written": written, "missing": missing, "extra_cards": extra_cards, "extra_images": extra_images}
 
 
 def main(argv=None):
@@ -306,11 +336,14 @@ def main(argv=None):
     aug = cfg.get("augment", {})
     profile = aug.get("profile", "phone-v1")
     try:
-        result = augment(cfg["data_root"], aug.get("variants_per_card", 5), aug.get("seed", 42), profile)
+        result = augment(cfg["data_root"], aug.get("variants_per_card", 5), aug.get("seed", 42), profile,
+                         aug.get("extra_variants"), aug.get("extra_variants_sets"))
     except ValueError as e:
         print(e, file=sys.stderr)
         return 1
     print(f"Wrote {result['written']} {profile} images to {cfg['data_root'].name}/augmented")
+    if result["extra_cards"]:
+        print(f"extra_variants: {result['extra_images']} extra images for {result['extra_cards']} cards")
     if result["missing"]:
         print(f"Missing reference images (run build_reference_set.py first): {', '.join(result['missing'])}")
     return 0

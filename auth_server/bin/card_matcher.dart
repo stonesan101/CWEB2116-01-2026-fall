@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'health.dart';
 import 'identify.dart';
 
 /// Where the card-recognition service (ml-object-classifier/src/serve_matcher.py)
@@ -78,6 +79,34 @@ ImageClassifier cardMatcherClassifier(
       modelVersion: version is String ? version : null,
       cardId: body['cardId'] as String,
       known: known,
+    );
+  };
+}
+
+/// A [DependencyCheck] for GET /api/health (Story #54): asks the card matcher's
+/// own `GET /health` whether it is up and which model it serves.
+///
+/// Up only when it answers 200 with `"status": "ok"`. Anything else (an error
+/// status, bad JSON, no connection) throws, which [HealthService] reports as
+/// "down" without passing the details on. The time limit comes from
+/// [HealthService.checkTimeout].
+DependencyCheck cardMatcherHealthCheck(Uri baseUrl, {http.Client? client}) {
+  final httpClient = client ?? http.Client();
+  final healthUrl = baseUrl.resolve('/health');
+
+  return () async {
+    final response = await httpClient.get(healthUrl);
+    if (response.statusCode != 200) {
+      throw StateError('card matcher health returned ${response.statusCode}');
+    }
+    final body = jsonDecode(response.body);
+    if (body is! Map<String, dynamic> || body['status'] != 'ok') {
+      throw StateError('card matcher health is not ok');
+    }
+    final version = body['modelVersion'];
+    return DependencyResult(
+      CheckState.ok,
+      modelVersion: version is String ? version : null,
     );
   };
 }

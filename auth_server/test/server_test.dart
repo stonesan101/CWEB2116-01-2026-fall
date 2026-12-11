@@ -40,11 +40,27 @@ void main() {
 
   tearDown(() => p.kill());
 
-  test('Health', () async {
-    final response = await get(Uri.parse('$host/health'));
-    expect(response.statusCode, 200);
+  test('Health is read-only (POST is refused)', () async {
+    final response = await post(Uri.parse('$host/api/health'));
+
+    // Only GET is registered for /api/health, so other methods aren't found.
+    expect(response.statusCode, 404);
+  });
+
+    test('Health returns status, version and checks', () async {
+    final response = await get(Uri.parse('$host/api/health'));
+
+    // 200 when every configured dependency is up; 503 if one is down
+    // (e.g. DB_HOST is set in .env but MySQL isn't running).
+    expect(response.statusCode, anyOf(200, 503));
+
     final data = jsonDecode(response.body) as Map<String, dynamic>;
-    expect(data['status'], 'healthy');
+    expect(data.keys, containsAll(['status', 'version', 'checks']));
+    expect(['ok', 'degraded'], contains(data['status']));
+
+    final checks = data['checks'] as Map<String, dynamic>;
+    expect(['ok', 'down', 'not_configured'], contains(checks['database']));
+    expect(['ok', 'down', 'not_configured'], contains(checks['cardMatcher']));
   });
 
   test('Root', () async {

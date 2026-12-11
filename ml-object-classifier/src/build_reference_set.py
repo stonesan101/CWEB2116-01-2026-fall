@@ -5,8 +5,8 @@
 For every card in the configured sets this writes, under data_root:
   reference/<card_id>.png   one official card image per card (label = file name)
   manifest.csv              card_id, name, set, number, rarity, source URL, SHA-256, size
-  skipped.csv               cards without a usable image, with the reason
-  summary.json              API, date pulled, counts and manifest SHA-256 for docs/DATASET.md
+  skipped.csv               cards without a usable image, with the reason (also printed)
+  summary.json              API, date pulled, counts (per set) and manifest SHA-256 for docs/DATASET.md
 
 Images already on disk that still decode are not downloaded again. Nothing
 written here belongs in Git; data_root defaults to the git-ignored data/ folder.
@@ -23,7 +23,7 @@ from pathlib import Path
 import yaml
 from PIL import Image, UnidentifiedImageError
 
-from card_api import CardApiClient, CardApiError
+from card_api import CardApiClient, CardApiError, CardNotFound
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]
 MANIFEST_COLUMNS = ["card_id", "name", "set_id", "set_name", "number", "rarity",
@@ -66,10 +66,16 @@ def build(cfg, client, now=None):
     ref_dir.mkdir(parents=True, exist_ok=True)
     now = now or datetime.now(timezone.utc)
 
-    manifest, skipped, per_set = [], [], {}
+    manifest, skipped, per_set, images, skipped_per_set = [], [], {}, {}, {}
     for set_id in cfg["sets"]:
-        cards = client.get_set_cards(set_id)
+        try:
+            cards = client.get_set_cards(set_id)
+        except CardNotFound as e:
+            raise CardNotFound(f"set {set_id}: {e}; check the ids under sets: in the dataset config") from e
+        except CardApiError as e:
+            raise CardApiError(f"set {set_id}: {e}") from e
         per_set[set_id] = len(cards)
+        images_before, skipped_before, failed = len(manifest), len(skipped), 0
         for card in cards:
             if not card.image_url:
                 skipped.append([card.id, "no image in API"])
@@ -81,6 +87,7 @@ def build(cfg, client, now=None):
                     decoded = _decode(client.download(card.image_url))
                 except CardApiError as e:
                     skipped.append([card.id, f"download failed: {e}"])
+                    failed += 1
                     continue
                 if decoded is None:
                     skipped.append([card.id, "image could not be decoded"])
@@ -89,6 +96,11 @@ def build(cfg, client, now=None):
             png, width, height = decoded
             manifest.append([card.id, card.name, card.set_id, card.set_name, card.number, card.rarity,
                              card.image_url, hashlib.sha256(png).hexdigest(), width, height])
+        images[set_id] = len(manifest) - images_before
+        skipped_per_set[set_id] = len(skipped) - skipped_before
+        if failed and not images[set_id]:
+            raise CardApiError(f"set {set_id}: every image download failed, is the image host reachable? "
+                               f"({skipped[-1][1]})")
 
     manifest.sort(key=lambda r: r[0])
     skipped.sort(key=lambda r: r[0])
@@ -100,6 +112,8 @@ def build(cfg, client, now=None):
         "api": client.base_url,
         "pulled_at": now.isoformat(),
         "sets": per_set,
+        "images": images,
+        "skipped": skipped_per_set,
         "card_count": sum(per_set.values()),
         "image_count": len(manifest),
         "skipped_count": len(skipped),
@@ -126,6 +140,9 @@ def main(argv=None):
         print(f"error: {e}", file=sys.stderr)
         return 1
     print(json.dumps(summary, indent=2))
+    with open(cfg["data_root"] / "skipped.csv", newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            print(f"Skipped {row['card_id']}: {row['reason']}")
     print(f"\nReference set written to {cfg['data_root']}")
     return 0
 

@@ -12,6 +12,7 @@ import 'package:flutter_application_1/screens/auth/login_screen.dart';
 import 'package:flutter_application_1/screens/scan/result_screen.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'fakes/fake_health.dart';
 
 /// A valid 1x1 PNG, standing in for a captured photo (fake data).
 final Uint8List fakePhoto = base64Decode(
@@ -39,7 +40,10 @@ Future<RouteOutcome> openResult(
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   }
 
-  await tester.pumpWidget(ObjectScannerApp(baseUrl: 'http://localhost:8080'));
+  await tester.pumpWidget(ObjectScannerApp(
+    baseUrl: 'http://localhost:8080',
+    healthChecker: serverDown,
+  ));
   await tester.pump(const Duration(seconds: 1));
 
   final navigator = tester.state<NavigatorState>(find.byType(Navigator));

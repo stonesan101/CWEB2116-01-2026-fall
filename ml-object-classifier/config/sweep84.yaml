@@ -1,0 +1,23 @@
+# Story #84 (src/sweep_matcher.py --sweep config/sweep84.yaml), run on aidev. White Flare (sv10.5w) is in the index
+# in every run; only the share of its cards the backbone is fine-tuned on changes. Scored like v0.4.1: cropping when
+# matching, fixed cut-off 0.863. wf-20-photos keeps the 48 White Flare cards photographed on 2026-12-07 out of training.
+name: story84
+removed_limit: 1
+score_crop: true
+score_threshold: 0.863
+base:
+  data_root: data/card-ref-wf-v04  # the #84 data (with White Flare), train.csv cut to v0.4.0's 20 copies per card
+  crop: false
+  learning_rate: 0.0001
+  fine_tune_epochs: 8
+  architecture: resnet18
+runs:
+  wf-0:   {trained_subset: {set: sv10.5w, fraction: 0, seed: 84}}
+  wf-20:  {trained_subset: {set: sv10.5w, fraction: 0.2, seed: 84, keep_out: []}}
+  wf-100: {trained_subset: {set: sv10.5w, fraction: 1, seed: 84}}
+  wf-20-photos:
+    trained_subset:
+      set: sv10.5w
+      fraction: 0.2
+      seed: 84
+      keep_out: [sv10.5w-001, sv10.5w-002, sv10.5w-003, sv10.5w-004, sv10.5w-006, sv10.5w-007, sv10.5w-009, sv10.5w-011, sv10.5w-012, sv10.5w-015, sv10.5w-019, sv10.5w-021, sv10.5w-022, sv10.5w-026, sv10.5w-027, sv10.5w-029, sv10.5w-031, sv10.5w-032, sv10.5w-033, sv10.5w-037, sv10.5w-039, sv10.5w-041, sv10.5w-042, sv10.5w-043, sv10.5w-044, sv10.5w-048, sv10.5w-049, sv10.5w-052, sv10.5w-053, sv10.5w-059, sv10.5w-060, sv10.5w-061, sv10.5w-064, sv10.5w-066, sv10.5w-068, sv10.5w-069, sv10.5w-070, sv10.5w-072, sv10.5w-073, sv10.5w-075, sv10.5w-076, sv10.5w-079, sv10.5w-080, sv10.5w-081, sv10.5w-082, sv10.5w-084, sv10.5w-085, sv10.5w-086]
