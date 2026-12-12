@@ -145,6 +145,11 @@ class ObjectScannerApp extends StatelessWidget {
             ),
         AppRoutes.scan: (_) => ScanScreen(
               identifyApi: _identifyApi,
+              // A rejected login is forgotten so the card still shows (#100).
+              onSessionExpired: () async {
+                await _auth.signOut();
+                _history.clear();
+              },
               wildPokemonLoader: _randomPokemonApi.fetchRandom,
             ),
         AppRoutes.camera: (_) => const CameraScreen(),
