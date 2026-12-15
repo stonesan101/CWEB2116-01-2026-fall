@@ -15,6 +15,7 @@ import 'screens/scan/result_screen.dart';
 import 'screens/scan/scan_screen.dart';
 import 'screens/auth/register_screen.dart';
 import 'services/card_details_api.dart';
+import 'services/feedback_api.dart';
 import 'services/identify_api.dart';
 import 'services/random_pokemon_api.dart';
 import 'config/app_config.dart';
@@ -55,11 +56,18 @@ class ObjectScannerApp extends StatelessWidget {
           baseUrl: Uri.parse(baseUrl),
           tokenProvider: _auth.getToken,
         ),
+        _feedback = FeedbackApi(
+          baseUrl: Uri.parse(baseUrl),
+          tokenProvider: _auth.getToken,
+        ),
         super(key: key);
 
   final AuthService _auth;
   final Uri _baseUrl;
   final IdentifyApi _identifyApi;
+
+  /// Saves answers to "Was this correct?" (Story #58).
+  final FeedbackApi _feedback;
   final HealthChecker _healthChecker;
 
   /// Looks up the matched card on TCGdex for the Result screen (Story #53).
@@ -160,6 +168,11 @@ class ObjectScannerApp extends StatelessWidget {
             askForVariant: resultArgs.canSave,
             historyRepository: resultArgs.canSave ? _history : null,
             saved: resultArgs.saved,
+            scanId: resultArgs.scanId,
+            feedback: resultArgs.feedback,
+            saveFeedback: _feedback.send,
+            // Card search (#57) isn't built yet; the picker says so.
+            searchCards: null,
           );
         },
       },

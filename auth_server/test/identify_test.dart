@@ -74,6 +74,7 @@ void main() {
       'modelVersion': null,
       'cardId': null,
       'known': false,
+      'lowConfidence': true, // 0 is below the 0.7 default (Story #58)
     });
   });
 

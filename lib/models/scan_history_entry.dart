@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import 'scan_feedback.dart';
 import 'scan_result.dart';
 
 /// One past scan in the user's history.
@@ -10,6 +11,7 @@ class ScanHistoryEntry {
     required this.result,
     required this.scannedAt,
     this.thumbnail,
+    this.feedback,
   });
 
   /// Internal ID used only to delete the entry. Never shown on screen.
@@ -20,6 +22,9 @@ class ScanHistoryEntry {
   /// Photo bytes when they are already in memory; otherwise the repository
   /// fetches them, so the UI never loads an image URL itself.
   final Uint8List? thumbnail;
+
+  /// The user's answer to "Was this correct?", or null (Story #58).
+  final ScanFeedback? feedback;
 }
 
 const _months = [

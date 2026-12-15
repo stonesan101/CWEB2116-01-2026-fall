@@ -14,6 +14,7 @@ class IdentifiedCard {
     required this.bytes,
     required this.result,
     this.saved = false,
+    this.scanId,
   });
 
   final Uint8List bytes;
@@ -21,6 +22,9 @@ class IdentifiedCard {
 
   /// Whether the server already saved the scan to History.
   final bool saved;
+
+  /// The saved scan, for "Was this correct?" (Story #58).
+  final String? scanId;
 }
 
 /// Opened by Home's "Start Scanning" button.
@@ -54,6 +58,7 @@ class ScanScreen extends StatelessWidget {
             bytes: card.bytes,
             result: result.toScanResult(),
             saved: result.scanId != null,
+            scanId: result.scanId?.toString(),
           ));
         } on IdentifyApiException catch (error) {
           messenger
