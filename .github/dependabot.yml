@@ -1,0 +1,22 @@
+# Dependabot opens a pull request when a package has an update (criterion 7).
+version: 2
+updates:
+  # Flutter app and auth_server (both use the root pubspec.yaml).
+  - package-ecosystem: pub
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  # ML card matcher (requirements.txt and requirements-dataset.txt).
+  - package-ecosystem: pip
+    directory: /ml-object-classifier
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  # The "uses:" versions in .github/workflows/ci.yml.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
