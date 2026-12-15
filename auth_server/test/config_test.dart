@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:test/test.dart';
 
 import '../bin/config.dart';
@@ -151,5 +152,39 @@ void main() {
     }));
     expect(config.db, isA<DbConfig>());
     expect(config.db!.port, 3306);
+  });
+
+    group('C3: environment first, then .env', () {
+    late Directory dir;
+    late File envFile;
+
+    setUp(() {
+      dir = Directory.systemTemp.createTempSync('config_test_');
+      envFile = File('${dir.path}/.env');
+    });
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    test('a value in .env is used when the environment does not set it', () {
+      envFile.writeAsStringSync('JWT_SECRET=$goodSecret\nPORT=9100\n');
+      final config = ServerConfig.load({}, envFile);
+      expect(config.port, 9100);
+      expect(config.jwtSecret, goodSecret);
+    });
+
+    test('the environment wins over .env', () {
+      envFile.writeAsStringSync('JWT_SECRET=$goodSecret\nPORT=9100\n');
+      final config = ServerConfig.load({'PORT': '9200'}, envFile);
+      expect(config.port, 9200);
+    });
+
+    test('no .env file is fine', () {
+      final config = ServerConfig.load(dev(), envFile);
+      expect(config.port, 8080);
+    });
+
+    test('a bad value in .env still names the variable', () {
+      envFile.writeAsStringSync('JWT_SECRET=$goodSecret\nPORT=abc\n');
+      expect(() => ServerConfig.load({}, envFile), failsNaming('PORT'));
+    });
   });
 }

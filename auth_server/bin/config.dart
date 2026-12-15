@@ -1,5 +1,7 @@
-import 'db_config.dart';
+import 'dart:io';
+
 import 'card_matcher.dart';
+import 'db_config.dart';
 
 // server type
 enum AppEnv { development, production }
@@ -44,6 +46,12 @@ class ServerConfig {
   final DbConfig? db;
   final String? uploadDir;
   final List<String> adminEmails;
+
+  /// Reads the settings from [environment] first, then from [envFile]
+  /// (usually auth_server/.env) when it exists, and checks them.
+  /// Throws [ConfigException].
+  static ServerConfig load(Map<String, String> environment, File envFile) =>
+      ServerConfig.fromMap(loadEnv(environment, envFile));
 
   // Reads and checks every setting from ENV, throws exception
   factory ServerConfig.fromMap(Map<String, String> env) {
