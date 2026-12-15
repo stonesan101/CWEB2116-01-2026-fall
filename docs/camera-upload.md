@@ -7,13 +7,12 @@ Result screen (Story #9) with the photo and the result.
 
 ## Run it
 
-1. Start the API (from the repo root). Use your own long random secret:
+1. Start the API (from the repo root). It needs `auth_server/.env` with your own `JWT_SECRET`
+   (see [Server settings](../README.md#server-settings-env)):
 
    ```bash
-   JWT_SECRET=<long-random-secret> dart run auth_server/bin/server.dart
+   dart run auth_server/bin/server.dart
    ```
-
-   It listens on port 8080 (set `PORT` to change it).
 
 2. Run the app:
 
