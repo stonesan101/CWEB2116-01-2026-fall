@@ -26,11 +26,9 @@ void main() {
   });
 
   test('the example .env has UPLOAD_DIR', () {
-    expect(
-        File('database/for-the-server/.env example file').readAsStringSync(),
-        contains('UPLOAD_DIR='));
+    expect(File('.env.example').readAsStringSync(), contains('UPLOAD_DIR='));
   });
-
+  
   test('SR5 no uploads or card images are tracked by Git', () async {
     final result = await Process.run('git', ['ls-files']);
     expect(result.exitCode, 0);

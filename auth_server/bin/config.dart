@@ -9,6 +9,26 @@ import 'db_config.dart';
 Map<String, String> processEnv() => loadEnv(
     Platform.environment, File.fromUri(Platform.script.resolve('../.env')));
 
+/// Every variable the server reads. `.env.example` must list each one
+/// (checked by config_test.dart).
+const serverSettings = [
+  'APP_ENV',
+  'PORT',
+  'JWT_SECRET',
+  'JWT_EXPIRY_MINUTES',
+  'LOG_LEVEL',
+  'CORS_ORIGINS',
+  'CARD_MATCHER_URL',
+  'DB_HOST',
+  'DB_PORT',
+  'DB_NAME',
+  'DB_USER',
+  'DB_PASSWORD',
+  'DB_SECURE',
+  'UPLOAD_DIR',
+  'ADMIN_EMAILS',
+];
+
 // server type
 enum AppEnv { development, production }
 

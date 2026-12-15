@@ -198,4 +198,37 @@ void main() {
         .toList();
     expect(readers, ['config.dart']);
   });
+
+  
+  group('C12: .env.example', () {
+    final lines = File('.env.example').readAsLinesSync();
+
+    test('lists every setting, each with a comment above it', () {
+      for (final name in serverSettings) {
+        final at = lines.indexWhere((l) => l.startsWith('$name='));
+        expect(at, greaterThan(0), reason: '$name is missing');
+        expect(lines[at - 1], startsWith('#'),
+            reason: '$name has no comment above it');
+      }
+    });
+
+    test('leaves every secret empty', () {
+      for (final line in lines) {
+        final eq = line.indexOf('=');
+        if (line.startsWith('#') || eq < 0) continue;
+        final name = line.substring(0, eq);
+        final value = line.substring(eq + 1);
+        if (name.contains('SECRET') || name.contains('PASSWORD')) {
+          expect(value, isEmpty, reason: '$name must be left empty');
+        }
+      }
+    });
+  });
+
+  test('C14: the old fallback JWT secret is gone from the repo', () async {
+    // Built from pieces so this test doesn't find itself.
+    final old = ['dev', 'only', 'fallback', 'secret'].join('-');
+    final result = await Process.run('git', ['grep', '-l', old]);
+    expect(result.stdout, isEmpty);
+  });
 }
