@@ -110,7 +110,9 @@ class IdentifyApi {
   final int maxBytes;
   final Duration timeout;
 
-  Future<IdentifyResult> identify(Uint8List bytes) async {
+  /// Uploads [bytes]. With [asGuest] no token is sent, even when one is
+  /// saved, so the scan is identified but never saved on the server.
+  Future<IdentifyResult> identify(Uint8List bytes, {bool asGuest = false}) async {
     if (bytes.isEmpty) {
       throw const IdentifyApiException('The photo is empty. Please retake it.');
     }
@@ -123,7 +125,8 @@ class IdentifyApi {
     }
 
     // Guests scan without a token (Story #48); signed-in users send theirs.
-    final token = await tokenProvider();
+    // [asGuest] leaves out a saved token the server already rejected (#100).
+    final token = asGuest ? null : await tokenProvider();
     final request = http.MultipartRequest('POST', baseUrl.resolve('/api/identify'));
     if (token != null && token.isNotEmpty) {
       request.headers['Authorization'] = 'Bearer $token';
