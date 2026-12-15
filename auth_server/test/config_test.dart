@@ -187,4 +187,15 @@ void main() {
       expect(() => ServerConfig.load({}, envFile), failsNaming('PORT'));
     });
   });
+
+  test('C13: only config.dart reads Platform.environment', () {
+    final readers = Directory('auth_server/bin')
+        .listSync()
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.dart'))
+        .where((f) => f.readAsStringSync().contains('Platform.environment'))
+        .map((f) => f.uri.pathSegments.last)
+        .toList();
+    expect(readers, ['config.dart']);
+  });
 }

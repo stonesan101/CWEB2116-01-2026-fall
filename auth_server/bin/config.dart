@@ -3,6 +3,12 @@ import 'dart:io';
 import 'card_matcher.dart';
 import 'db_config.dart';
 
+/// The process's environment variables merged over auth_server/.env
+/// (environment first). The only place the server reads the environment
+/// (Story #60).
+Map<String, String> processEnv() => loadEnv(
+    Platform.environment, File.fromUri(Platform.script.resolve('../.env')));
+
 // server type
 enum AppEnv { development, production }
 

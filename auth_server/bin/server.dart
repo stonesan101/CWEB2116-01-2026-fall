@@ -289,8 +289,7 @@ void main(List<String> args) async {
   // Every setting, from the environment first, then auth_server/.env (Story #60).
   final ServerConfig config;
   try {
-    config = ServerConfig.load(
-        Platform.environment, File.fromUri(Platform.script.resolve('../.env')));
+    config = ServerConfig.fromMap(processEnv());
   } on ConfigException catch (e) {
     stderr.writeln('Cannot start the server: ${e.message}');
     exit(1);
