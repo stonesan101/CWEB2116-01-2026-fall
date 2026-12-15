@@ -9,7 +9,7 @@ import 'package:bcrypt/bcrypt.dart';
 import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
 import 'auth_token.dart';
 import 'card_matcher.dart';
-import 'db_config.dart';
+import 'config.dart';
 import 'health.dart';
 import 'history.dart';
 import 'identify.dart';
@@ -18,6 +18,9 @@ import 'scan_store.dart';
 import 'store_errors.dart';
 
 late final SecretKey _jwtSecret;
+
+/// How long a login token lasts (JWT_EXPIRY_MINUTES).
+late final Duration _jwtExpiry;
 
 /// Sends scans to the card-recognition service (Story #53).
 late final ImageClassifier _classifyCard;
@@ -130,7 +133,7 @@ Future<Response> _loginHandler(Request req) async {
     },
   );
 
-  final token = jwt.sign(_jwtSecret, expiresIn: Duration(hours: 1));
+  final token = jwt.sign(_jwtSecret, expiresIn: _jwtExpiry);
   final name = await _userStore.getName(email);
 
   return Response.ok(jsonEncode({
@@ -248,15 +251,30 @@ Response _echoHandler(Request request) {
   return Response.ok(jsonEncode({'message': '$message\n'}));
 }
 
-Middleware _corsHeaders() {
-  const headers = {
-    'Access-Control-Allow-Origin': '*',
+/// CORS headers. With `*` in [origins] any site may call the API (development
+/// only); otherwise only the listed origins get an Access-Control-Allow-Origin.
+Middleware _corsHeaders(List<String> origins) {
+  const common = {
     'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Origin, Content-Type, Authorization',
   };
 
+  Map<String, String> headersFor(Request request) {
+    if (origins.contains('*')) {
+      return {...common, 'Access-Control-Allow-Origin': '*'};
+    }
+    final origin = request.headers['origin'];
+    return {
+      ...common,
+      'Vary': 'Origin',
+      if (origin != null && origins.contains(origin))
+        'Access-Control-Allow-Origin': origin,
+    };
+  }
+
   return (Handler innerHandler) {
     return (Request request) async {
+      final headers = headersFor(request);
       if (request.method == 'OPTIONS') {
         return Response.ok('', headers: headers);
       }
@@ -268,43 +286,44 @@ Middleware _corsHeaders() {
 }
 
 void main(List<String> args) async {
-  _jwtSecret = SecretKey(Platform.environment['JWT_SECRET'] ?? 'dev-only-fallback-secret-change-me');
+  // Every setting, from the environment first, then auth_server/.env (Story #60).
+  final ServerConfig config;
+  try {
+    config = ServerConfig.load(
+        Platform.environment, File.fromUri(Platform.script.resolve('../.env')));
+  } on ConfigException catch (e) {
+    stderr.writeln('Cannot start the server: ${e.message}');
+    exit(1);
+  }
+  stderr.writeln('Settings:\n${config.summary()}');
+
+  _jwtSecret = SecretKey(config.jwtSecret);
+  _jwtExpiry = config.jwtExpiry;
 
   // Card-recognition service started from ml-object-classifier (see README).
-  final matcherUrl = cardMatcherUrlFromEnv(Platform.environment);
+  final matcherUrl = config.cardMatcherUrl;
   _classifyCard = cardMatcherClassifier(matcherUrl);
 
   // Use any available host or container IP (usually `0.0.0.0`)
   final ip = InternetAddress.anyIPv4;
 
-  // Configure a pipeline that logs requests
-  final handler = Pipeline()
-      .addMiddleware(logRequests())
-      .addMiddleware(_corsHeaders())
+  // Logs each request unless LOG_LEVEL is warning or error.
+  var pipeline = const Pipeline();
+  if (config.logLevel.index <= LogLevel.info.index) {
+    pipeline = pipeline.addMiddleware(logRequests());
+  }
+  final handler = pipeline
+      .addMiddleware(_corsHeaders(config.corsOrigins))
       .addMiddleware(handleStoreErrors())
       .addHandler(_router.call);
 
-  // Reads PORT from the environment if set, otherwise defaults to 8080
-  final port = int.parse(Platform.environment['PORT'] ?? '8080');
-
-  final adminEmails = (Platform.environment['ADMIN_EMAILS'] ?? '')
-    .split(',')
-    .map((e) => e.trim())
-    .where((e) => e.isNotEmpty)
-    .toSet();
+  final port = config.port;
+  final adminEmails = config.adminEmails.toSet();
 
   // MySQL when DB_HOST is set, in the environment or auth_server/.env.
-  final env = loadEnv(
-      Platform.environment, File.fromUri(Platform.script.resolve('../.env')));
-  final DbConfig? db;
+  final db = config.db;
   // Checked by GET /api/health only when DB_HOST is set (Story #54).
   DependencyCheck? databaseCheck;
-  try {
-    db = DbConfig.fromEnv(env);
-  } on FormatException catch (e) {
-    stderr.writeln('Database settings are invalid: ${e.message}');
-    exit(1);
-  }
   if (db == null) {
     _userStore = InMemoryUserStore(admins: adminEmails);
     _saveScan = null;
@@ -313,7 +332,7 @@ void main(List<String> args) async {
   } else {
     final UploadDir uploads;
     try {
-      uploads = UploadDir.open(env['UPLOAD_DIR']);
+      uploads = UploadDir.open(config.uploadDir);
     } on FormatException catch (e) {
       stderr.writeln('Scans cannot be saved: ${e.message}');
       exit(1);
@@ -337,8 +356,7 @@ void main(List<String> args) async {
 
   // The card matcher only counts for /api/health when CARD_MATCHER_URL is set;
   // otherwise it's "not_configured" (Story #54).
-  final matcherConfigured =
-      (Platform.environment['CARD_MATCHER_URL'] ?? '').trim().isNotEmpty;
+  final matcherConfigured = config.cardMatcherConfigured;
   _health = HealthService(
     database: databaseCheck,
     cardMatcher: matcherConfigured ? cardMatcherHealthCheck(matcherUrl) : null,

@@ -4,18 +4,16 @@ import 'dart:convert';
 import 'package:http/http.dart';
 import 'package:test/test.dart';
 import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
+import 'test_secret.dart';
 
 void main() {
   final port = '8080';
   final host = 'http://localhost:$port';
   late Process p;
 
-  // Must match the server's JWT secret so T7's minted token verifies the
-  // same way a real one would. The server falls back to this same default
-  // when JWT_SECRET isn't set in the environment (see bin/server.dart).
-  final jwtSecret = SecretKey(
-    Platform.environment['JWT_SECRET'] ?? 'dev-only-fallback-secret-change-me',
-  );
+  // The same random secret the test server is started with, so T7's minted
+  // token verifies the way a real one would (Story #60: no built-in secret).
+  final jwtSecret = SecretKey(testJwtSecret);
 
   // A fresh server (and therefore a fresh, empty in-memory user store) is
   // started before every single test, so each test can register its own
@@ -26,7 +24,7 @@ void main() {
       ['run', 'bin/server.dart'],
       // An empty DB_HOST keeps this server's users in memory even when an
       // auth_server/.env points at MySQL (Story #12).
-      environment: {'PORT': port, 'DB_HOST': ''},
+      environment: {'PORT': port, 'DB_HOST': '', 'JWT_SECRET': testJwtSecret},
       // dart test is normally invoked from the project root
       // (dart test auth_server/test/server_test.dart), so 'bin/server.dart'
       // must be resolved relative to auth_server/, not the current working

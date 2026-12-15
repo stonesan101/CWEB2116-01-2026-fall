@@ -22,6 +22,7 @@ import '../bin/scan_store.dart';
 import '../bin/seed_cards.dart';
 import '../bin/store_errors.dart';
 import 'scan_store_test.dart' show testSeed;
+import 'test_secret.dart';
 import 'seed_lock.dart';
 
 final _env = Platform.environment;
@@ -557,6 +558,7 @@ void _mysqlTests(UploadDir Function() uploads, Directory Function() dir) {
       final server = await Process.start('dart', ['run', 'bin/server.dart'],
           environment: {
             'PORT': '8098',
+            'JWT_SECRET': testJwtSecret,
             'DB_HOST': db.host,
             'DB_PORT': '${db.port}',
             'DB_NAME': db.database,

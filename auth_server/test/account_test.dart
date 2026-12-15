@@ -12,6 +12,7 @@ import 'package:test/test.dart';
 
 import '../bin/db_config.dart';
 import '../bin/mysql_user_store.dart';
+import 'test_secret.dart';
 
 final _env = Platform.environment;
 const _password = 'Test1234!';
@@ -22,7 +23,13 @@ final _uploads = Directory.systemTemp.createTempSync('poki-acct-');
 /// Starts bin/server.dart on [port] and waits until it is listening.
 Future<Process> _startServer(int port, Map<String, String> env) async {
   final p = await Process.start('dart', ['run', 'bin/server.dart'],
-      environment: {'PORT': '$port', 'UPLOAD_DIR': _uploads.path, ...env},
+      environment: 
+      {
+        'PORT': '$port',
+        'JWT_SECRET': testJwtSecret,
+        'UPLOAD_DIR': _uploads.path,
+        ...env,
+      },
       workingDirectory: 'auth_server');
   await p.stdout.first;
   return p;
@@ -302,6 +309,7 @@ void main() {
       final p = await Process.start('dart', ['run', 'bin/server.dart'],
           environment: {
             'PORT': '8093',
+            'JWT_SECRET': testJwtSecret,
             'DB_HOST': '127.0.0.1',
             'DB_PORT': '1', // nothing listens here
             'DB_USER': 'app_api',
@@ -322,7 +330,14 @@ void main() {
 
     test('a missing password stops the server before connecting', () async {
       final p = await Process.start('dart', ['run', 'bin/server.dart'],
-          environment: {'PORT': '8094', 'DB_HOST': 'db', 'DB_USER': 'app_api', 'DB_PASSWORD': ''},
+          environment: 
+          {
+            'PORT': '8094',
+            'JWT_SECRET': testJwtSecret,
+            'DB_HOST': 'db',
+            'DB_USER': 'app_api',
+            'DB_PASSWORD': '',
+          },
           workingDirectory: 'auth_server');
       final err = p.stderr.transform(utf8.decoder).join();
       expect(await p.exitCode, 1);
