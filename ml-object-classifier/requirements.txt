@@ -5,5 +5,5 @@ Pillow>=10.0
 opencv-python-headless>=4.9   # optional; Pillow is used for preprocessing
 PyYAML>=6.0
 numpy>=1.26
-onnx>=1.16                    # only needed if output.export_onnx: true
+onnx>=1.23.2                    # only needed if output.export_onnx: true
 onnxscript>=0.1
