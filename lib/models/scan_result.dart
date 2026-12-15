@@ -14,6 +14,7 @@ class ScanResult {
     required this.description,
     this.cardId,
     this.known = true,
+    this.lowConfidence = false,
   });
 
   /// Mock result used until the identify API is connected.
@@ -41,6 +42,10 @@ class ScanResult {
   /// False when the scanner couldn't recognise the card; the Result screen
   /// then offers a retake instead of a result.
   final bool known;
+
+  /// True when the confidence is below the active model's threshold, so the
+  /// app says it isn't sure (Story #58).
+  final bool lowConfidence;
 
   /// Name to show; never blank.
   String get displayName =>

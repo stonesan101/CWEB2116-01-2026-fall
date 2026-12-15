@@ -1,0 +1,173 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+# Read-only by default (security 2).
+permissions:
+  contents: read
+
+jobs:
+  flutter:
+    name: Flutter (analyze + test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.5
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter pub outdated   # report only (criterion 7)
+      - run: flutter analyze
+      - run: flutter test
+
+  server:
+    name: Server (dart test + MySQL)
+    runs-on: ubuntu-latest
+
+    # Made-up test values for a throwaway database that only exists
+    # during this run (security 1: no real secrets).
+    env:
+      DB_ROOT_PASSWORD: ci-root-test-only
+      APP_API_PASSWORD: ci-app-api-test-only
+      APP_ADMIN_PASSWORD: ci-app-admin-test-only
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-test-only
+        ports:
+          - 3306:3306
+        # Wait until MySQL accepts connections before the steps start.
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci-root-test-only"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.5
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - name: Set up the test database
+        run: |
+          mysql -h 127.0.0.1 -uroot -p"$DB_ROOT_PASSWORD" < database/setup/create-db-and-users.sql
+          mysql -h 127.0.0.1 -uroot -p"$DB_ROOT_PASSWORD" < database/setup/schemas.sql
+          mysql -h 127.0.0.1 -uroot -p"$DB_ROOT_PASSWORD" < database/setup/privileges.sql
+          # The setup script makes random passwords; CI sets known test ones.
+          mysql -h 127.0.0.1 -uroot -p"$DB_ROOT_PASSWORD" -e "
+            ALTER USER 'app_api'@'%' IDENTIFIED BY '$APP_API_PASSWORD';
+            ALTER USER 'app_admin'@'%' IDENTIFIED BY '$APP_ADMIN_PASSWORD';"
+
+      - name: Run the server tests (with MySQL)
+        run: dart test auth_server/test/
+        env:
+          TEST_DB_HOST: 127.0.0.1
+          TEST_DB_PORT: 3306
+          TEST_DB_NAME: app_db
+          TEST_DB_USER: app_api
+          TEST_DB_PASSWORD: ${{ env.APP_API_PASSWORD }}
+          TEST_DB_SEED_USER: app_admin
+          TEST_DB_SEED_PASSWORD: ${{ env.APP_ADMIN_PASSWORD }}
+
+  python:
+    name: Python (pytest + pip-audit)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ml-object-classifier
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ml-object-classifier/requirements.txt
+
+      # CPU-only PyTorch: much smaller than the default GPU build,
+      # and GitHub's machines have no GPU anyway (criterion 9).
+      - name: Install PyTorch (CPU)
+        run: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install the rest
+        run: pip install -r requirements.txt pytest
+
+      # The PyTorch site ships older copies of torch's helper packages,
+      # which pip-audit flags; get the fixed versions from PyPI.
+      - name: Update torch's helper packages
+        run: pip install --upgrade filelock setuptools
+
+      # Tests use the tiny fixtures only; conftest.py blocks the network.
+      - name: Run pytest
+        run: pytest
+
+      # Fails on any known vulnerability in the installed packages (criterion 7).
+      - name: Scan Python packages (pip-audit)
+        run: |
+          pip install pip-audit
+          pip-audit
+
+  android:
+    name: Android (debug APK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Android build uses Java 17.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.5
+          channel: stable
+          cache: true
+
+      # android/app/build.gradle asks for this exact NDK, which GitHub's
+      # machines may not have yet.
+      - name: Install the Android NDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370"
+
+      - run: flutter pub get
+      - run: flutter build apk --debug
+
+      # Downloadable from the run's summary page (criterion 5).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 7
+
+  security:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read   # gitleaks lists the PR's commits through the API
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # gitleaks needs the history to see what changed
+
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: false

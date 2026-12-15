@@ -10,6 +10,7 @@ import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
 import 'auth_token.dart';
 import 'card_matcher.dart';
 import 'config.dart';
+import 'feedback.dart';
 import 'health.dart';
 import 'history.dart';
 import 'identify.dart';
@@ -40,6 +41,12 @@ final _guestLimiter = GuestRateLimiter();
 /// A signed-in user's saved scans (Story #56).
 late final Handler _history;
 
+/// "Was this correct?" answers (Story #58).
+late final Handler _feedback;
+
+/// The active model's confidence threshold; null without a database.
+late final Future<double?> Function()? _threshold;
+
 // Routing
 final _router = Router()
   ..get('/api/health', (Request req) => _health.handle(req))
@@ -52,10 +59,12 @@ final _router = Router()
   ..patch('/api/account', _updateAccountHandler)
   ..delete('/api/account', _deleteAccountHandler)
   ..mount('/api/history', (Request req) => _history(req))
+  ..post('/api/feedback', (Request req) => _feedback(req))
   ..post('/api/identify', (Request req) => handleIdentify(req, _jwtSecret,
       classify: _classifyCard,
       saveScan: _saveScan,
-      guestLimiter: _guestLimiter));
+      guestLimiter: _guestLimiter,
+      confidenceThreshold: _threshold));
 
 Response _rootHandler(Request req) {
   return Response.ok(jsonEncode({'message': 'Hello, World!'})); // Boot up placeholder text
@@ -328,6 +337,8 @@ void main(List<String> args) async {
     _saveScan = null;
     stderr.writeln('Users: in memory (set DB_HOST to use MySQL)');
     _history = historyHandler(_jwtSecret, null, null);
+    _feedback = feedbackHandler(_jwtSecret, null);
+    _threshold = null;
   } else {
     final UploadDir uploads;
     try {
@@ -351,6 +362,8 @@ void main(List<String> args) async {
     _saveScan = ScanSaver(uploads, MySqlScanStore(db)).save;
     stderr.writeln('Users: MySQL $db');
     _history = historyHandler(_jwtSecret, MySqlHistoryStore(db), uploads);
+    _feedback = feedbackHandler(_jwtSecret, MySqlFeedbackStore(db));
+    _threshold = activeConfidenceThreshold(db);
   }
 
   // The card matcher only counts for /api/health when CARD_MATCHER_URL is set;
@@ -367,7 +380,7 @@ void main(List<String> args) async {
   // server_test.dart's setUp() waits on the first stdout line to know the
   // server is ready to accept requests (await p.stdout.first) — without
   // this print, that future never resolves and the test hangs/times out.
-    // ignore: avoid_print
+  // ignore: avoid_print
   print('Server listening on port ${server.port}');
   stderr.writeln('Card matcher: $matcherUrl (set CARD_MATCHER_URL to change)');
 }

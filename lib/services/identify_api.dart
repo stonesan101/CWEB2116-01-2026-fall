@@ -17,6 +17,7 @@ class IdentifyResult {
     this.cardId,
     this.known = false,
     this.modelVersion,
+    this.lowConfidence = false,
   });
 
   final String id;
@@ -34,6 +35,9 @@ class IdentifyResult {
   final bool known;
   final String? modelVersion;
 
+  /// Below the active model's confidence threshold (Story #58).
+  final bool lowConfidence;
+
   factory IdentifyResult.fromJson(Map<String, dynamic> json) {
     final data = json['data'];
     final result = data is Map<String, dynamic> ? data['result'] : null;
@@ -45,7 +49,8 @@ class IdentifyResult {
         result['confidence'] is! num ||
         (result['cardId'] != null && result['cardId'] is! String) ||
         (result['known'] != null && result['known'] is! bool) ||
-        (result['modelVersion'] != null && result['modelVersion'] is! String)) {
+        (result['modelVersion'] != null && result['modelVersion'] is! String) ||
+        (result['lowConfidence'] != null && result['lowConfidence'] is! bool)) {
       throw const FormatException('The identify response has an invalid shape.');
     }
     return IdentifyResult(
@@ -56,6 +61,7 @@ class IdentifyResult {
       cardId: result['cardId'] as String?,
       known: result['known'] as bool? ?? false,
       modelVersion: result['modelVersion'] as String?,
+      lowConfidence: result['lowConfidence'] as bool? ?? false,
     );
   }
 
@@ -70,6 +76,7 @@ class IdentifyResult {
       description: '',
       cardId: recognised ? cardId : null,
       known: recognised,
+      lowConfidence: lowConfidence,
     );
   }
 }
@@ -103,7 +110,9 @@ class IdentifyApi {
   final int maxBytes;
   final Duration timeout;
 
-  Future<IdentifyResult> identify(Uint8List bytes) async {
+  /// Uploads [bytes]. With [asGuest] no token is sent, even when one is
+  /// saved, so the scan is identified but never saved on the server.
+  Future<IdentifyResult> identify(Uint8List bytes, {bool asGuest = false}) async {
     if (bytes.isEmpty) {
       throw const IdentifyApiException('The photo is empty. Please retake it.');
     }
@@ -116,7 +125,8 @@ class IdentifyApi {
     }
 
     // Guests scan without a token (Story #48); signed-in users send theirs.
-    final token = await tokenProvider();
+    // [asGuest] leaves out a saved token the server already rejected (#100).
+    final token = asGuest ? null : await tokenProvider();
     final request = http.MultipartRequest('POST', baseUrl.resolve('/api/identify'));
     if (token != null && token.isNotEmpty) {
       request.headers['Authorization'] = 'Bearer $token';

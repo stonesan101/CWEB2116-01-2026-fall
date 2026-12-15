@@ -23,6 +23,8 @@ class HistoryScan {
     this.number,
     this.confidence,
     this.feedback,
+    this.correctedCardId,
+    this.correctedCardName,
   });
 
   final int id;
@@ -32,8 +34,12 @@ class HistoryScan {
   final String? number;
   final double? confidence;
 
-  /// `correct`, `incorrect`, or null when the user gave none.
+  /// `correct`, `wrong`, or null when the user gave none (Story #58).
   final String? feedback;
+
+  /// The card the user picked instead, for a wrong answer.
+  final String? correctedCardId;
+  final String? correctedCardName;
 
   Map<String, Object?> toJson() => {
         'id': id,
@@ -41,7 +47,10 @@ class HistoryScan {
         'set': setName,
         'number': number,
         'confidence': confidence,
-        'feedback': feedback,
+        'feedback': feedback ?? 'none',
+        'correctedCard': correctedCardId == null
+            ? null
+            : {'id': correctedCardId, 'name': correctedCardName},
         'createdAt': createdAt.toUtc().toIso8601String(),
       };
 }
@@ -184,11 +193,14 @@ class MySqlHistoryStore implements HistoryStore {
   /// `scan_history` has no set or number, so its prediction's card adds them.
   static const _select = 'SELECT h.scan_id, h.predicted_object, h.confidence, '
       'h.feedback_is_correct, UNIX_TIMESTAMP(h.scanned_at) AS scanned_seconds, '
-      "o.category, o.attributes->>'\$.number' AS card_number "
+      "o.category, o.attributes->>'\$.number' AS card_number, "
+      'co.label AS corrected_id, co.display_name AS corrected_name '
       'FROM scan_history h '
       'LEFT JOIN predictions p ON p.id = (SELECT MAX(p2.id) FROM predictions p2 '
       'WHERE p2.scan_id = h.scan_id AND p2.rank_position = 1) '
       'LEFT JOIN objects o ON o.id = p.object_id '
+      'LEFT JOIN feedback f ON f.prediction_id = p.id AND f.user_id = h.user_id '
+      'LEFT JOIN objects co ON co.id = f.corrected_object_id '
       'WHERE h.$_mine';
 
   Future<T> _run<T>(Future<T> Function(MySQLConnection conn) body) =>
@@ -207,9 +219,11 @@ class MySqlHistoryStore implements HistoryStore {
       confidence: confidence == null ? null : double.parse(confidence),
       feedback: switch (row.colByName('feedback_is_correct')) {
         null => null,
-        '0' => 'incorrect',
+        '0' => 'wrong',
         _ => 'correct',
       },
+      correctedCardId: row.colByName('corrected_id'),
+      correctedCardName: row.colByName('corrected_name'),
       createdAt: DateTime.fromMillisecondsSinceEpoch(
           int.parse(row.colByName('scanned_seconds')!) * 1000,
           isUtc: true),

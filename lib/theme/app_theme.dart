@@ -41,6 +41,12 @@ abstract final class AppTextStyles {
     fontWeight: FontWeight.w600,
   );
 
+  /// Small bold label on a colored badge, e.g. "Not sure about this one".
+  static const badge = TextStyle(
+    color: AppColors.textPrimary,
+    fontWeight: FontWeight.w600,
+  );
+
   /// Small note under a value, e.g. "TCGplayer market price".
   static const caption = TextStyle(
     color: AppColors.textSecondary,

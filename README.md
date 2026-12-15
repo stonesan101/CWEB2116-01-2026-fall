@@ -1,4 +1,7 @@
 # CWEB2116-01-2026-fall
+
+[![CI](https://github.com/stonesan101/CWEB2116-01-2026-fall/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/stonesan101/CWEB2116-01-2026-fall/actions/workflows/ci.yml)
+
 Pokémon Card Scanner App
 
 ## Docs
@@ -130,3 +133,37 @@ Behaviour:
 
 Tests: `auth_server/test/health_test.dart` (fake checks), `auth_server/test/card_matcher_test.dart` (matcher check),
 `auth_server/test/server_test.dart` (real server).
+
+## CI
+
+Every pull request and every push to `master` runs the checks in
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml). A pull request should
+only be merged when all of them are green.
+
+| Job | What it does | Fails when |
+|---|---|---|
+| **Flutter (analyze + test)** | `flutter analyze`, `flutter test`, and a `flutter pub outdated` report | an analyzer issue or a failing app test |
+| **Server (dart test + MySQL)** | Starts a throwaway MySQL 8.4 database, runs the setup scripts in `database/setup/`, then `dart test auth_server/test/` | a failing server test |
+| **Python (pytest + pip-audit)** | Installs CPU-only PyTorch and `ml-object-classifier/requirements.txt`, runs `pytest`, then `pip-audit` | a failing test, or any Python package with a known vulnerability |
+| **Android (debug APK)** | `flutter build apk --debug` | the build fails |
+| **Secret scan (gitleaks)** | Scans the commits for passwords, keys and tokens | something that looks like a secret |
+
+**Download the APK:** open the run under the **Actions** tab, scroll to **Artifacts**,
+and download `app-debug-apk` (kept for 7 days).
+
+**Secrets:** CI uses only made-up test values (for example `ci-root-test-only`) for a
+database that exists only during the run. No real passwords, keys or tokens are stored
+in the workflow. The workflow can only read the repo (`permissions: contents: read`).
+
+**Dependency updates:** [Dependabot](.github/dependabot.yml) checks the pub, pip and
+GitHub Actions packages weekly and opens a pull request for each update.
+
+**Not included:** GitHub's dependency review needs a public repo (or GitHub Advanced
+Security), so it's skipped while this repo is private.
+
+**Run the same checks locally:**
+
+    flutter analyze
+    flutter test
+    dart test auth_server/test/
+    cd ml-object-classifier && pytest

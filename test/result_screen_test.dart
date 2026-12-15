@@ -148,23 +148,7 @@ void main() {
     expect(find.byType(ResultScreen), findsNothing);
   });
 
-  testWidgets('T5 (AC7) feedback buttons record the answer', (tester) async {
-    await openResult(tester, args: ResultScreenArgs(imageBytes: fakePhoto));
-
-    await scrollTo(tester, find.text('Was this result correct?'));
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Yes'));
-    await tester.pump();
-
-    expect(find.text('Thanks for your feedback!'), findsOneWidget);
-    final yes = tester.widget<OutlinedButton>(
-      find.widgetWithText(OutlinedButton, 'Yes'),
-    );
-    expect(
-      yes.style?.backgroundColor?.resolve({}),
-      isNotNull,
-      reason: 'the chosen answer is highlighted',
-    );
-  });
+  // T5 (feedback buttons) moved to scan_feedback_test.dart (Story #58).
 
   testWidgets('T6 (AC8) placeholder data works with no API data', (
     tester,
@@ -281,7 +265,7 @@ void main() {
           .map((t) => t.data ?? ''),
     );
     collect();
-    for (final stop in ['Description', 'Was this result correct?', 'Done']) {
+    for (final stop in ['Description', 'Scan Again', 'Done']) {
       await scrollTo(tester, find.text(stop));
       collect();
     }

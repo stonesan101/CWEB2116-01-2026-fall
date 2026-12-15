@@ -132,6 +132,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
       arguments: ResultScreenArgs(
         imageBytes: photo,
         result: entry.result,
+        scanId: entry.id,
+        feedback: entry.feedback,
       ),
     );
     if (scanAgain == true && mounted) await _scan();
@@ -419,6 +421,15 @@ class _HistoryTileState extends State<_HistoryTile> {
                         '${result.category.trim().isEmpty ? 'Uncategorized' : result.category}'
                         ' · ${result.confidencePercent}% confidence',
                         style: const TextStyle(color: AppColors.textSecondary),
+                      ),
+                    ],
+                    if (widget.entry.feedback case final feedback?) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        feedback.summary,
+                        style: AppTextStyles.body.copyWith(
+                          color: AppColors.yellow,
+                        ),
                       ),
                     ],
                     const SizedBox(height: 2),

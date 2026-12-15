@@ -123,6 +123,7 @@ void main() {
       'number': '025',
       'confidence': 0.97,
       'feedback': 'correct',
+      'correctedCard': null,
       'createdAt': '2026-12-01T10:30:00.000Z',
     });
   });
@@ -423,7 +424,7 @@ void _mysqlTests(UploadDir Function() uploads, Directory Function() dir) {
       expect(scan['set'], 'Test Set');
       expect(scan['number'], '025');
       expect(scan['confidence'], 0.97);
-      expect(scan['feedback'], isNull);
+      expect(scan['feedback'], 'none');
       final created = DateTime.parse(scan['createdAt'] as String);
       expect(created.isUtc, isTrue);
       expect(DateTime.now().difference(created).inMinutes.abs(), lessThan(5));
@@ -437,7 +438,6 @@ void _mysqlTests(UploadDir Function() uploads, Directory Function() dir) {
         'set',
         'number',
         'confidence',
-        'feedback',
       ]) {
         expect(scan[field], isNull, reason: field);
       }
@@ -448,7 +448,7 @@ void _mysqlTests(UploadDir Function() uploads, Directory Function() dir) {
         final id = await save(ash);
         await giveFeedback(id, correct: correct);
         final scan = await _json(await _send(handler, '$id', email: ash));
-        expect(scan['feedback'], correct ? 'correct' : 'incorrect');
+        expect(scan['feedback'], correct ? 'correct' : 'wrong');
       }
     });
 

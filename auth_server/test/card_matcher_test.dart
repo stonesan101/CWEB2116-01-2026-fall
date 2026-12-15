@@ -132,6 +132,7 @@ void main() {
         'modelVersion': 'card-matcher-v0.3.0',
         'cardId': 'sv03.5-025',
         'known': true,
+        'lowConfidence': false,
       });
     });
 
@@ -154,6 +155,7 @@ void main() {
         'modelVersion': 'card-matcher-v0.4.0',
         'cardId': 'me01-003',
         'known': true,
+        'lowConfidence': false, // 0.95 is above the 0.7 default (Story #58)
       });
     });
 
