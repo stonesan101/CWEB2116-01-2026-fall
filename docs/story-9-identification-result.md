@@ -37,8 +37,10 @@ guest to log in or create an account (Story #48).
 The app talks to the auth server in `auth_server/` on port 8080:
 
 ```
-JWT_SECRET=local-dev-secret dart run auth_server/bin/server.dart
+dart run auth_server/bin/server.dart
 ```
+
+It needs `auth_server/.env` with a `JWT_SECRET` first (see [Server settings](../README.md#server-settings-env)).
 
 On Android (a real phone or the emulator), run `adb reverse tcp:8080 tcp:8080`
 before `flutter run` so the app's `localhost:8080` reaches the server on the PC.

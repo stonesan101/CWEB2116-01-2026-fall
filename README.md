@@ -10,6 +10,26 @@ Pokémon Card Scanner App
 - [Stories6_14_How_To_Run_And_Test.docx](https://github.com/user-attachments/files/33781144/Stories6_14_How_To_Run_And_Test.docx): how to run and test login registration UI and JWT tokens
 - [App configuration and health check](docs/app-config.md): server addresses, config files and the backend health check (Story #10)
 
+## Server settings (.env)
+
+`auth_server` reads every setting from environment variables first, then from `auth_server/.env`
+(git-ignored). It checks them all at startup and stops with a message naming the problem setting.
+
+1. Copy the example: `Copy-Item .env.example auth_server/.env`
+2. Make a secret for signing login tokens and put it after `JWT_SECRET=` in `auth_server/.env`:
+
+   ```powershell
+   [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random -Maximum 256 }))
+   ```
+
+   Use your own value, at least 32 characters. Never commit or share it.
+3. Fill in anything else you need (the database, the card matcher); every setting is explained in
+   [`.env.example`](.env.example). Empty settings use safe defaults.
+4. Start the server: `dart run auth_server/bin/server.dart`. It logs its settings with secrets shown as `****`.
+
+Without `JWT_SECRET` the server won't start. With `APP_ENV=production` it also needs a `JWT_SECRET` of at least
+32 characters and `CORS_ORIGINS`.
+
 ## Card recognition demo
 
 Story #53: the app scans a card, `auth_server` sends the photo to the card-recognition service, and the Result
@@ -33,6 +53,7 @@ It prints `Card matcher card-matcher-v0.4.1 listening on http://127.0.0.1:8765`.
 **2. auth_server** (Dart). `CARD_MATCHER_URL` is where the service listens (default `http://127.0.0.1:8765`).
 Accounts are kept in memory (a restart wipes them) unless MySQL is set up: see
 [Connecting the API](docs/database.md#connecting-the-api-story-12) (Story #12).
+It needs `auth_server/.env` with a `JWT_SECRET` first: see [Server settings](#server-settings-env).
 
 ```powershell
 $env:CARD_MATCHER_URL = "http://127.0.0.1:8765"

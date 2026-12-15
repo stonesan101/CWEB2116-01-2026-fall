@@ -22,6 +22,7 @@ import '../bin/mysql_user_store.dart';
 import '../bin/scan_store.dart';
 import '../bin/seed_cards.dart';
 import 'seed_lock.dart';
+import 'test_secret.dart';
 
 final _env = Platform.environment;
 final _secret = SecretKey('test-secret');
@@ -269,6 +270,7 @@ void main() {
         final p = await Process.start('dart', ['run', 'bin/server.dart'],
             environment: {
               'PORT': '8096',
+              'JWT_SECRET': testJwtSecret,
               'DB_HOST': '127.0.0.1',
               'DB_PORT': '1', // nothing listens here; checked after UPLOAD_DIR
               'DB_USER': 'app_api',
@@ -514,6 +516,7 @@ void _mysqlTests(UploadDir Function() uploads, Directory Function() dir) {
       final server = await Process.start('dart', ['run', 'bin/server.dart'],
           environment: {
             'PORT': '8097',
+            'JWT_SECRET': testJwtSecret,
             'DB_HOST': db.host,
             'DB_PORT': '${db.port}',
             'DB_NAME': db.database,

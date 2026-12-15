@@ -6,6 +6,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'config.dart';
 
 import 'package:http/http.dart' as http;
 
@@ -252,8 +253,7 @@ Future<void> main(List<String> args) async {
 
   final client = http.Client();
   try {
-    final env = loadEnv(
-        Platform.environment, File.fromUri(Platform.script.resolve('../.env')));
+      final env = processEnv();
     final db = DbConfig.fromEnv({
       ...env,
       'DB_USER': env['SEED_DB_USER'] ?? 'app_admin',
