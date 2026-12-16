@@ -33,6 +33,7 @@ const _photo = '0123456789abcdef0123456789abcdef.jpg';
 
 final _scan = HistoryScan(
   id: 7,
+  cardId: 'test-025',
   cardName: 'Pikachu',
   setName: 'Test Set',
   number: '025',
@@ -118,6 +119,7 @@ void main() {
     final scans = (await _json(response))['scans'] as List;
     expect(scans.single, {
       'id': 7,
+      'cardId': 'test-025',
       'cardName': 'Pikachu',
       'set': 'Test Set',
       'number': '025',
@@ -420,6 +422,8 @@ void _mysqlTests(UploadDir Function() uploads, Directory Function() dir) {
           await _json(await _send(handler, '', email: ash.toUpperCase()));
       final scan = (body['scans'] as List).single as Map<String, dynamic>;
       expect(scan['id'], id);
+      // Story #118: the TCGdex id, so the app can show the card's details.
+      expect(scan['cardId'], 'test-025');
       expect(scan['cardName'], 'Pikachu');
       expect(scan['set'], 'Test Set');
       expect(scan['number'], '025');
@@ -434,6 +438,7 @@ void _mysqlTests(UploadDir Function() uploads, Directory Function() dir) {
       final id = await save(ash, cardId: null);
       final scan = await _json(await _send(handler, '$id', email: ash));
       for (final field in [
+        'cardId',
         'cardName',
         'set',
         'number',
