@@ -18,6 +18,7 @@ class HistoryScan {
   const HistoryScan({
     required this.id,
     required this.createdAt,
+    this.cardId,
     this.cardName,
     this.setName,
     this.number,
@@ -29,6 +30,9 @@ class HistoryScan {
 
   final int id;
   final DateTime createdAt;
+
+  /// TCGdex id of the matched card, so the app can show its details (#118).
+  final String? cardId;
   final String? cardName;
   final String? setName;
   final String? number;
@@ -43,6 +47,7 @@ class HistoryScan {
 
   Map<String, Object?> toJson() => {
         'id': id,
+        'cardId': cardId,
         'cardName': cardName,
         'set': setName,
         'number': number,
@@ -193,7 +198,7 @@ class MySqlHistoryStore implements HistoryStore {
   /// `scan_history` has no set or number, so its prediction's card adds them.
   static const _select = 'SELECT h.scan_id, h.predicted_object, h.confidence, '
       'h.feedback_is_correct, UNIX_TIMESTAMP(h.scanned_at) AS scanned_seconds, '
-      "o.category, o.attributes->>'\$.number' AS card_number, "
+      "o.label AS card_id, o.category, o.attributes->>'\$.number' AS card_number, "
       'co.label AS corrected_id, co.display_name AS corrected_name '
       'FROM scan_history h '
       'LEFT JOIN predictions p ON p.id = (SELECT MAX(p2.id) FROM predictions p2 '
@@ -213,6 +218,7 @@ class MySqlHistoryStore implements HistoryStore {
     final confidence = row.colByName('confidence');
     return HistoryScan(
       id: int.parse(row.colByName('scan_id')!),
+      cardId: row.colByName('card_id'),
       cardName: row.colByName('predicted_object'),
       setName: row.colByName('category'),
       number: row.colByName('card_number'),

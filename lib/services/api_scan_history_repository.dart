@@ -68,6 +68,12 @@ class ApiScanHistoryRepository implements ScanHistoryRepository {
           scan['number'] as String?,
         ].nonNulls.join(' · '),
         description: '',
+        // Story #118: so the Result screen can look up the card's details.
+        // An older server sends none, and a bad value is just ignored.
+        cardId: switch (scan['cardId']) {
+          final String id when id.trim().isNotEmpty => id.trim(),
+          _ => null,
+        },
         known: name != null,
       ),
       scannedAt: DateTime.parse(scan['createdAt'] as String).toLocal(),
