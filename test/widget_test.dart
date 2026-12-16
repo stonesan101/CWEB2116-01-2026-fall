@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_application_1/app.dart';
 import 'package:flutter_application_1/models/user_session.dart';
+import 'package:flutter_application_1/screens/auth/http_auth_service.dart';
 import 'package:flutter_application_1/screens/auth/login_screen.dart';
 import 'package:flutter_application_1/screens/history/history_screen.dart';
 import 'package:flutter_application_1/screens/home/home_screen.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_application_1/screens/settings/settings_screen.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_application_1/services/health_api.dart';
+import 'package:flutter_application_1/services/scan_history_repository.dart';
 
 // The dashboard's scan icon pulses forever, so these tests use pump()
 // instead of pumpAndSettle().
@@ -30,6 +32,12 @@ Future<void> pumpApp(
       baseUrl: 'http://localhost:8080',
       session: session,
       healthChecker: healthChecker,
+      // No saved scans, so Recent Scans shows its empty card.
+      historyRepository: MockScanHistoryRepository(
+        authService: HttpAuthService(baseUrl: 'http://localhost:8080'),
+        entries: const [],
+        delay: Duration.zero,
+      ),
     ),
   );
   // Let the dashboard's entrance animation finish, and let the real
