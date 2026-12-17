@@ -432,7 +432,8 @@ void main() {
       tester,
     ) async {
       await openHistory(tester, server);
-      expect(server.count('history'), 1, reason: 'only the first page');
+      // Home's Recent Scans also asks for the first page.
+      expect(server.count('history'), 2, reason: 'only the first page');
 
       await scrollToEnd(tester);
       await scrollToEnd(tester);
@@ -441,7 +442,7 @@ void main() {
       final pages = server.requests
           .where((r) => r.url.pathSegments.last == 'history')
           .map((r) => r.url.queryParameters['before']);
-      expect(pages, [null, '20', '40']);
+      expect(pages, [null, null, '20', '40']);
     });
 
     testWidgets('loads without scrolling when the first page fits', (
@@ -449,7 +450,7 @@ void main() {
     ) async {
       await openHistory(tester, server, size: const Size(390, 8000));
       expect(find.text('Card 1'), findsOneWidget);
-      expect(server.count('history'), 3);
+      expect(server.count('history'), 4, reason: "Home's first page too");
     });
 
     testWidgets('a failure keeps the list and offers Retry', (tester) async {

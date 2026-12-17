@@ -250,7 +250,9 @@ void main() {
   });
 
   testWidgets('T7 (AC7) error state with Retry that reloads', (tester) async {
+    // The first fetch is Home's Recent Scans.
     final repo = FakeHistoryRepository([
+      sample,
       const ScanHistoryException('Your scan history could not be loaded.'),
       sample,
     ]);
@@ -260,7 +262,7 @@ void main() {
     await tester.tap(find.text('Retry'));
     await settle(tester);
 
-    expect(repo.fetchCount, 2);
+    expect(repo.fetchCount, 3);
     expect(find.text('Pikachu'), findsOneWidget);
   });
 
@@ -271,7 +273,9 @@ void main() {
       0.81,
       DateTime(2026, 10, 14, 8, 0),
     );
+    // The first fetch is Home's Recent Scans.
     final repo = FakeHistoryRepository([
+      sample,
       sample,
       [newer, ...sample],
     ]);
@@ -281,7 +285,7 @@ void main() {
     await tester.fling(find.text('Pikachu'), const Offset(0, 400), 1000);
     await settle(tester, 10);
 
-    expect(repo.fetchCount, 2);
+    expect(repo.fetchCount, 3);
     expect(find.text('Eevee'), findsOneWidget);
   });
 

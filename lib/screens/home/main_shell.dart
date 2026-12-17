@@ -35,6 +35,7 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> with RouteAware {
   static const _homeIndex = 0;
+  static const _historyIndex = 1;
   static const _settingsIndex = 2;
 
   int selectedIndex = _homeIndex;
@@ -84,7 +85,9 @@ class _MainShellState extends State<MainShell> with RouteAware {
         session: widget.session,
         preferences: widget.preferences,
         healthChecker: widget.healthChecker,
+        historyRepository: widget.historyRepository,
         onOpenSettings: () => _selectTab(_settingsIndex),
+        onOpenHistory: () => _selectTab(_historyIndex),
       ),
       HistoryScreen(
         authService: widget.authService,

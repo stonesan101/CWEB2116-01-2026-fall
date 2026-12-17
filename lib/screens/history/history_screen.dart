@@ -6,6 +6,7 @@ import '../../app_routes.dart';
 import '../../models/scan_history_entry.dart';
 import '../../services/scan_history_repository.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/scan_thumbnail.dart';
 import '../../widgets/spinning_poke_ball.dart';
 import '../auth/auth_service.dart';
 import '../scan/result_screen.dart';
@@ -401,7 +402,7 @@ class _HistoryTileState extends State<_HistoryTile> {
           padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
           child: Row(
             children: [
-              _Thumbnail(bytes: _photo),
+              ScanThumbnail(bytes: _photo),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -452,44 +453,6 @@ class _HistoryTileState extends State<_HistoryTile> {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// Small rounded thumbnail. Falls back to the Poké Ball when there is no
-/// photo (mock data) or the bytes cannot be decoded.
-class _Thumbnail extends StatelessWidget {
-  const _Thumbnail({required this.bytes});
-
-  final Uint8List? bytes;
-
-  @override
-  Widget build(BuildContext context) {
-    const fallback = Image(
-      image: AssetImage('assets/images/poke_ball.png'),
-      fit: BoxFit.contain,
-    );
-    final image = bytes;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        width: 56,
-        height: 56,
-        color: AppColors.background,
-        padding: image == null || image.isEmpty
-            ? const EdgeInsets.all(8)
-            : EdgeInsets.zero,
-        child: image == null || image.isEmpty
-            ? fallback
-            : Image.memory(
-                image,
-                fit: BoxFit.cover,
-                // Decoded small: photos can be several megabytes.
-                cacheWidth: (112 * MediaQuery.devicePixelRatioOf(context)).ceil(),
-                errorBuilder: (_, _, _) =>
-                    const Padding(padding: EdgeInsets.all(8), child: fallback),
-              ),
       ),
     );
   }

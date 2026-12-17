@@ -1,15 +1,21 @@
 import 'package:flutter/material.dart';
 
+import 'dart:typed_data';
+
 import '../auth/auth_service.dart';
+import '../scan/result_screen.dart';
 import '../scan/scan_flow.dart';
 
 import '../../app_routes.dart';
 import '../../models/app_preferences.dart';
+import '../../models/scan_history_entry.dart';
 import '../../models/user_session.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/scan_thumbnail.dart';
 import '../../widgets/spinning_poke_ball.dart';
 
 import '../../services/health_api.dart';
+import '../../services/scan_history_repository.dart';
 
 /// Dashboard: user status, the main scan action and recent scans.
 /// History and Settings live in the bottom navigation bar. Runs entirely on
@@ -21,7 +27,9 @@ class HomeScreen extends StatefulWidget {
     required this.session,
     required this.preferences,
     required this.healthChecker,
+    required this.historyRepository,
     required this.onOpenSettings,
+    required this.onOpenHistory,
   });
 
   final AuthService authService;
@@ -31,6 +39,10 @@ class HomeScreen extends StatefulWidget {
   /// The Animations switch in Settings turns the dashboard motion off.
   final AppPreferences preferences;
   final VoidCallback onOpenSettings;
+
+  /// Source of the Recent Scans list; See all opens the History tab.
+  final ScanHistoryRepository historyRepository;
+  final VoidCallback onOpenHistory;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -63,11 +75,19 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   /// Result of the backend health check (#10). Null until it answers.
   HealthStatus? _health;
 
+  /// How many scans Recent Scans shows.
+  static const _recentCount = 5;
+
+  /// Newest scans; null while loading. Empty for guests.
+  List<ScanHistoryEntry>? _recent;
+  bool _recentFailed = false;
+
   @override
   void initState() {
     super.initState();
 
     _authState = _loadAuthState();
+    _loadRecent();
     _checkHealth();
     widget.preferences.addListener(_onPreferencesChanged);
 
@@ -92,6 +112,44 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final status = await widget.healthChecker();
     if (!mounted) return;
     setState(() => _health = status);
+  }
+
+  /// Loads the newest scans; guests have none, so nothing is requested.
+  Future<void> _loadRecent() async {
+    setState(() {
+      _recent = null;
+      _recentFailed = false;
+    });
+    List<ScanHistoryEntry> recent = const [];
+    var failed = false;
+    try {
+      if ((await _authState).loggedIn) {
+        final page = await widget.historyRepository.fetchHistory();
+        recent = page.entries.take(_recentCount).toList();
+      }
+    } catch (_) {
+      // Never show raw errors; the section shows a short message instead.
+      failed = true;
+    }
+    if (!mounted) return;
+    setState(() {
+      _recent = recent;
+      _recentFailed = failed;
+    });
+  }
+
+  Future<void> _openScan(ScanHistoryEntry entry, Uint8List? photo) async {
+    final scanAgain = await Navigator.pushNamed(
+      context,
+      AppRoutes.result,
+      arguments: ResultScreenArgs(
+        imageBytes: photo,
+        result: entry.result,
+        scanId: entry.id,
+        feedback: entry.feedback,
+      ),
+    );
+    if (scanAgain == true && mounted) await _startScanning();
   }
 
   Future<({bool loggedIn, String? name})> _loadAuthState() async {
@@ -152,7 +210,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     super.dispose();
   }
 
-  Future<void> _startScanning() => startScanFlow(context);
+  /// Scans, then refreshes Recent Scans so the new scan shows up.
+  Future<void> _startScanning() async {
+    await startScanFlow(context);
+    if (mounted) await _loadRecent();
+  }
 
   /// Fades and slides a dashboard section in, [index] steps after the first.
   Widget _entrance(int index, Widget child) {
@@ -172,6 +234,29 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         child: child,
       ),
     );
+  }
+
+  /// Spinner, error with Retry, empty card, or the newest scans.
+  List<Widget> _recentScans() {
+    final recent = _recent;
+    if (recent == null) {
+      return const [
+        Center(child: SpinningPokeBall(size: 40, period: Duration(seconds: 2))),
+      ];
+    }
+    if (_recentFailed) return [_RecentScansError(onRetry: _loadRecent)];
+    if (recent.isEmpty) return const [_RecentScansEmpty()];
+    return [
+      for (final (i, entry) in recent.indexed) ...[
+        if (i > 0) const SizedBox(height: 10),
+        _RecentScanTile(
+          key: ValueKey(entry.id),
+          entry: entry,
+          loadPhoto: widget.historyRepository.fetchThumbnail,
+          onTap: (photo) => _openScan(entry, photo),
+        ),
+      ],
+    ];
   }
 
   @override
@@ -339,11 +424,24 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             _entrance(
               2,
               Column(
+                key: const Key('recentScans'),
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const _SectionTitle('Recent Scans'),
+                  Row(
+                    children: [
+                      const Expanded(child: _SectionTitle('Recent Scans')),
+                      if (_recent?.isNotEmpty ?? false)
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColors.yellow,
+                          ),
+                          onPressed: widget.onOpenHistory,
+                          child: const Text('See all'),
+                        ),
+                    ],
+                  ),
                   const SizedBox(height: 12),
-                  const _RecentScansEmpty(),
+                  ..._recentScans(),
                 ],
               ),
             ),
@@ -549,6 +647,118 @@ class _RecentScansEmpty extends StatelessWidget {
                 _StepArrow(),
                 _StepIcon(icon: Icons.bookmark_add_outlined, label: 'Save'),
               ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One recent scan: thumbnail, name and date. Tapping opens the result.
+class _RecentScanTile extends StatefulWidget {
+  const _RecentScanTile({
+    super.key,
+    required this.entry,
+    required this.loadPhoto,
+    required this.onTap,
+  });
+
+  final ScanHistoryEntry entry;
+  final Future<Uint8List?> Function(ScanHistoryEntry entry) loadPhoto;
+  final ValueChanged<Uint8List?> onTap;
+
+  @override
+  State<_RecentScanTile> createState() => _RecentScanTileState();
+}
+
+class _RecentScanTileState extends State<_RecentScanTile> {
+  late Uint8List? _photo = widget.entry.thumbnail;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_photo == null) {
+      widget.loadPhoto(widget.entry).then((photo) {
+        if (mounted && photo != null) setState(() => _photo = photo);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: AppColors.surface,
+      margin: EdgeInsets.zero,
+      elevation: 6,
+      shadowColor: AppColors.shadow,
+      shape: AppShapes.card,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => widget.onTap(_photo),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              ScanThumbnail(bytes: _photo, size: 48),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.entry.result.displayName,
+                      style: AppTextStyles.panelTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      formatScanDate(widget.entry.scannedAt),
+                      style: AppTextStyles.body,
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right, color: AppColors.textSecondary),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Recent Scans could not load: a short safe message and Retry.
+class _RecentScansError extends StatelessWidget {
+  const _RecentScansError({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: AppColors.surface,
+      margin: EdgeInsets.zero,
+      elevation: 6,
+      shadowColor: AppColors.shadow,
+      shape: AppShapes.card,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+        child: Row(
+          children: [
+            const Icon(Icons.cloud_off_outlined, color: AppColors.yellow),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Text(
+                "Couldn't load your recent scans.",
+                style: AppTextStyles.body,
+              ),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(foregroundColor: AppColors.yellow),
+              onPressed: onRetry,
+              child: const Text('Retry'),
             ),
           ],
         ),
